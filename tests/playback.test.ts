@@ -289,3 +289,126 @@ test('poll query parameters match their rendition and ad detection classifies SS
     'none',
   );
 });
+
+test('prefers anonymous HD backup (stripping session headers) and HD archive over 480p fallback, and auto-upgrades from 480p back to HD', async (t) => {
+  const now = t.mock.method(Date, 'now', () => 20_000);
+  const events: Activity[] = [];
+  const anonGqlHeaders: Record<string, string>[] = [];
+  const state = {
+    hdAuthDirty: true,
+    hdAnonDirty: false,
+    archiveAvailable: false,
+  };
+
+  const playlistOf = (name: string, height: number) =>
+    `#EXTM3U\n#EXT-X-STREAM-INF:RESOLUTION=${height === 1080 ? '1920x1080' : '852x480'},CODECS="avc1.4d40",FRAME-RATE=60\n${cdn}${name}.m3u8`;
+
+  const fetch = filterPlaylists(
+    async (input, init) => {
+      const url = new URL(String(input));
+      if (url.hostname === 'gql.twitch.tv') {
+        const body = JSON.parse(String(init?.body ?? '{}'));
+        const reqHeaders = (init?.headers ?? {}) as Record<string, string>;
+        if (typeof body.query === 'string' && body.query.includes('videos(')) {
+          return Response.json({
+            data: {
+              user: {
+                videos: {
+                  edges: state.archiveAvailable
+                    ? [{ node: { id: '777', status: 'RECORDING' } }]
+                    : [],
+                },
+              },
+            },
+          });
+        }
+        if (body.variables?.isVod) {
+          return Response.json({
+            data: { videoPlaybackAccessToken: { value: 'vodtok', signature: 'vodsig' } },
+          });
+        }
+        const isAnon = !reqHeaders.Authorization;
+        if (isAnon) anonGqlHeaders.push({ ...reqHeaders });
+        return Response.json({
+          data: {
+            streamPlaybackAccessToken: {
+              value: JSON.stringify({ player_type: body.variables?.playerType }),
+              signature: `sig-${body.variables?.playerType}-${isAnon ? 'anon' : 'auth'}`,
+            },
+          },
+        });
+      }
+
+      if (url.hostname === 'usher.ttvnw.net') {
+        if (url.pathname.startsWith('/vod/')) return new Response(playlistOf('archive', 1080));
+        const sig = url.searchParams.get('sig') ?? '';
+        if (sig.includes('picture-by-picture')) return new Response(playlistOf('pbp480', 480));
+        if (sig.endsWith('-anon')) return new Response(playlistOf('hd-anon', 1080));
+        if (sig.endsWith('-auth')) return new Response(playlistOf('hd-auth', 1080));
+        return new Response(playlistOf('native', 1080));
+      }
+
+      if (url.href.startsWith(media)) return new Response(ad(10));
+      if (url.href.startsWith(cdn + 'hd-auth')) {
+        return new Response(state.hdAuthDirty ? ad(10) : windowAt(12));
+      }
+      if (url.href.startsWith(cdn + 'hd-anon')) {
+        return new Response(state.hdAnonDirty ? ad(10) : windowAt(10));
+      }
+      if (url.href.startsWith(cdn + 'pbp480')) return new Response(windowAt(11));
+      if (url.href.startsWith(cdn + 'archive')) {
+        return new Response(
+          '#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-PLAYLIST-TYPE:EVENT\n#EXT-X-MEDIA-SEQUENCE:0\n#EXTINF:2,\n0.ts\n#EXTINF:2,\n1.ts',
+        );
+      }
+      return new Response('not found', { status: 404 });
+    },
+    {
+      getGqlHeaders: () => ({
+        Authorization: 'OAuth user-session',
+        'X-Device-Id': 'dev-123',
+        'Client-Session-Id': 'sess-456',
+      }),
+      candidates: [
+        { id: 'site@android', playerType: 'site', platform: 'android', hd: true },
+        {
+          id: 'site@android:anon',
+          playerType: 'site',
+          platform: 'android',
+          anonymous: true,
+          hd: true,
+        },
+        {
+          id: 'picture-by-picture@web',
+          playerType: 'picture-by-picture',
+          platform: 'web',
+          hd: false,
+        },
+      ],
+      onActivity: (event) => events.push(event),
+    },
+  );
+
+  await fetch(master);
+
+  // 1. Authenticated HD is dirty -> picks anonymous HD (1080p) before 480p PbP, stripping session headers.
+  assert.equal(await (await fetch(media)).text(), windowAt(10));
+  assert.equal(events.at(-1)?.quality, 'HD');
+  assert.ok(anonGqlHeaders.length > 0);
+  for (const h of anonGqlHeaders) {
+    assert.equal(h.Authorization, undefined);
+    assert.equal(h['X-Device-Id'], undefined);
+    assert.equal(h['Client-Session-Id'], undefined);
+  }
+
+  // 2. Now both HD backups are dirty & archive is unavailable -> temporarily bridges on 480p.
+  state.hdAnonDirty = true;
+  assert.equal(await (await fetch(media)).text(), windowAt(11));
+  assert.equal(events.at(-1)?.quality, '480p');
+
+  // 3. 3.5s later, HD becomes clean -> automatically upgrades from 480p back to HD without page refresh!
+  now.mock.mockImplementation(() => 23_500);
+  state.hdAuthDirty = false;
+  assert.equal(await (await fetch(media)).text(), windowAt(12));
+  assert.equal(events.at(-1)?.quality, 'HD');
+});

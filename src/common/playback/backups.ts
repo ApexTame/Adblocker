@@ -17,25 +17,41 @@ export interface BackupCandidate {
   anonymous?: boolean;
 }
 
-// Ordered by empirical clean-rate and video quality:
-// HD Android/iOS with session auth first, then web HD, then PbP/autoplay, then signed-out.
+// Ordered strictly HD-first (authenticated + fresh anonymous HD sessions) before
+// low-resolution emergency fallbacks (PbP / autoplay), so HD is always preferred.
 export const BACKUP_CANDIDATES: readonly BackupCandidate[] = [
   { id: 'site@android', playerType: 'site', platform: 'android', hd: true },
   { id: 'site@ios', playerType: 'site', platform: 'ios', hd: true },
   { id: 'embed@web', playerType: 'embed', platform: 'web', hd: true },
+  { id: 'site@android:anon', playerType: 'site', platform: 'android', anonymous: true, hd: true },
+  { id: 'embed@web:anon', playerType: 'embed', platform: 'web', anonymous: true, hd: true },
+  { id: 'site@ios:anon', playerType: 'site', platform: 'ios', anonymous: true, hd: true },
   { id: 'popout@web', playerType: 'popout', platform: 'web', hd: true },
+  { id: 'popout@web:anon', playerType: 'popout', platform: 'web', anonymous: true, hd: true },
   { id: 'channel_home_live@web', playerType: 'channel_home_live', platform: 'web', hd: true },
   { id: 'picture-by-picture@web', playerType: 'picture-by-picture', platform: 'web', hd: false },
   { id: 'autoplay@android', playerType: 'autoplay', platform: 'android', hd: false },
-  { id: 'embed@web:anon', playerType: 'embed', platform: 'web', anonymous: true, hd: true },
-  { id: 'site@android:anon', playerType: 'site', platform: 'android', anonymous: true, hd: true },
 ];
 
 const MASTER_TTL_MS = 10 * 60 * 1000;
 const ARCHIVE_TTL_MS = 15 * 60 * 1000;
 const ARCHIVE_MISS_TTL_MS = 2 * 60 * 1000;
-const COOLDOWN_MS = 5000;
+const COOLDOWN_MS = 4000;
 const PROBE_WAVE_SIZE = 4;
+const HD_MIN_HEIGHT = 720;
+
+export type BackupTier = 'all' | 'hd' | 'fallback';
+
+export interface BackupFetchOptions {
+  tier?: BackupTier;
+  forceFresh?: boolean;
+}
+
+export interface BackupResult {
+  candidateId: string;
+  variant: Variant;
+  body: string;
+}
 
 export interface BackupPool {
   setMasterUrl(url: string): void;
@@ -44,11 +60,12 @@ export interface BackupPool {
   fetchCleanBackup(
     target: Variant,
     signal?: AbortSignal | null,
-  ): Promise<{ candidateId: string; variant: Variant; body: string } | undefined>;
+    options?: BackupFetchOptions,
+  ): Promise<BackupResult | undefined>;
   fetchArchivePlaylist(
     target: Variant,
     signal?: AbortSignal | null,
-  ): Promise<{ url: string; body: string } | undefined>;
+  ): Promise<{ url: string; body: string; variant: Variant } | undefined>;
 }
 
 export interface BackupPoolOptions {
@@ -60,6 +77,11 @@ export interface BackupPoolOptions {
   candidates?: readonly BackupCandidate[];
 }
 
+export function isHdQuality(variant: Variant, target: Variant): boolean {
+  if (!target.height || target.height < HD_MIN_HEIGHT) return true;
+  return variant.height >= HD_MIN_HEIGHT;
+}
+
 function parseMediaVariants(body: string, url: string): Variant[] {
   return variants(body, url).filter((item) => {
     const host = new URL(item.url);
@@ -68,7 +90,24 @@ function parseMediaVariants(body: string, url: string): Variant[] {
 }
 
 function pickVariant(list: Variant[], target: Variant): Variant | undefined {
-  return closestVariant(list, target) ?? (target.height ? list.find((v) => v.height > 0) : list[0]);
+  return closestVariant(list, target);
+}
+
+function pickBestResult(results: Array<BackupResult | undefined>, target: Variant) {
+  const valid = results.filter((item): item is BackupResult => item !== undefined);
+  if (valid.length <= 1) return valid[0];
+
+  return valid.sort((a, b) => {
+    const aHd = Number(isHdQuality(a.variant, target));
+    const bHd = Number(isHdQuality(b.variant, target));
+    if (bHd !== aHd) return bHd - aHd;
+
+    const aDist = Math.abs(a.variant.height - target.height);
+    const bDist = Math.abs(b.variant.height - target.height);
+    if (aDist !== bDist) return aDist - bDist;
+
+    return b.variant.height - a.variant.height || b.variant.fps - a.variant.fps;
+  })[0];
 }
 
 export function createBackupPool({
@@ -145,12 +184,14 @@ export function createBackupPool({
     candidate: BackupCandidate,
     target: Variant,
     signal?: AbortSignal | null,
-  ): Promise<{ candidateId: string; variant: Variant; body: string } | undefined> {
-    const list = await loadMaster(candidate, signal);
+    options: BackupFetchOptions = {},
+  ): Promise<BackupResult | undefined> {
+    const list = await loadMaster(candidate, signal, options.forceFresh);
     if (!list || signal?.aborted) return;
 
     const match = pickVariant(list, target);
     if (!match) return;
+    if (options.tier === 'hd' && !isHdQuality(match, target)) return;
 
     const body = await fetchText(match.url, signal);
     if (!body?.startsWith('#EXTM3U') || body.includes('#EXT-X-ENDLIST')) {
@@ -164,7 +205,10 @@ export function createBackupPool({
       return;
     }
 
-    if (candidate.hd) pinned = candidate.id;
+    if (candidate.hd && isHdQuality(match, target)) {
+      pinned = candidate.id;
+    }
+
     return { candidateId: candidate.id, variant: match, body };
   }
 
@@ -214,15 +258,19 @@ export function createBackupPool({
     return task;
   }
 
-  function orderedCandidates(): BackupCandidate[] {
+  function orderedCandidates(tier: BackupTier = 'all', ignoreCooldown = false): BackupCandidate[] {
     const now = Date.now();
     const loggedIn = Boolean(getHeaders().Authorization);
 
     const eligible = candidates.filter((candidate) => {
+      if (tier === 'hd' && !candidate.hd) return false;
+      if (tier === 'fallback' && candidate.hd) return false;
       if (candidate.anonymous && !loggedIn) return false;
 
-      const until = cooldowns.get(candidate.id);
-      if (until && until > now) return false;
+      if (!ignoreCooldown) {
+        const until = cooldowns.get(candidate.id);
+        if (until && until > now) return false;
+      }
 
       cooldowns.delete(candidate.id);
       return true;
@@ -236,11 +284,25 @@ export function createBackupPool({
     return [pinnedItem, ...eligible.filter((candidate) => candidate.id !== pinned)];
   }
 
-  function prewarmTop(): void {
-    const first = candidates[0];
-    if (first && !masters.has(first.id)) {
-      void loadMaster(first).catch(() => {});
+  function prewarmHd(): void {
+    const loggedIn = Boolean(getHeaders().Authorization);
+    const hdCandidates = candidates.filter((candidate) => candidate.hd);
+
+    const primary = hdCandidates.find((candidate) => !candidate.anonymous);
+    if (primary && !masters.has(primary.id)) {
+      void loadMaster(primary).catch(() => {});
     }
+
+    // Also prewarm a second independent HD session (anonymous when logged in, else second HD type)
+    // so an ad on the primary account session still recovers immediately in HD.
+    const secondary = loggedIn
+      ? hdCandidates.find((candidate) => candidate.anonymous)
+      : hdCandidates.find((candidate) => candidate.id !== primary?.id && !candidate.anonymous);
+
+    if (secondary && !masters.has(secondary.id)) {
+      void loadMaster(secondary).catch(() => {});
+    }
+
     void loadArchiveMaster().catch(() => {});
   }
 
@@ -257,30 +319,37 @@ export function createBackupPool({
         masters.set('picture-by-picture@web', { variants: parsed, fetchedAt: Date.now() });
       }
 
-      // Twitch triggers picture-by-picture right before a midroll: prewarm top HD backup & archive.
-      prewarmTop();
+      // Twitch triggers picture-by-picture right before a midroll: prewarm HD backups & archive.
+      prewarmHd();
     },
 
-    prewarm: prewarmTop,
+    prewarm: prewarmHd,
 
-    async fetchCleanBackup(target: Variant, signal?: AbortSignal | null) {
-      const list = orderedCandidates();
+    async fetchCleanBackup(
+      target: Variant,
+      signal?: AbortSignal | null,
+      options: BackupFetchOptions = {},
+    ) {
+      const tier = options.tier ?? 'all';
+      const list = orderedCandidates(tier, options.forceFresh);
       if (!list.length) return;
 
       // Try highest-priority (or pinned) candidate alone first for minimal overhead.
-      const first = await tryCandidate(list[0]!, target, signal);
+      const first = await tryCandidate(list[0]!, target, signal, options);
       if (first || signal?.aborted) return first;
 
-      // Probe remaining candidates in parallel waves, preferring priority order.
+      // Probe remaining candidates in parallel waves, selecting the highest-quality HD match.
       for (let offset = 1; offset < list.length; offset += PROBE_WAVE_SIZE) {
         if (signal?.aborted) return;
 
         const batch = list.slice(offset, offset + PROBE_WAVE_SIZE);
         const results = await Promise.all(
-          batch.map((candidate) => tryCandidate(candidate, target, signal).catch(() => undefined)),
+          batch.map((candidate) =>
+            tryCandidate(candidate, target, signal, options).catch(() => undefined),
+          ),
         );
 
-        const winner = results.find((item) => item !== undefined);
+        const winner = pickBestResult(results, target);
         if (winner) return winner;
       }
     },
@@ -298,7 +367,7 @@ export function createBackupPool({
         return;
       }
 
-      return { url: match.url, body };
+      return { url: match.url, body, variant: match };
     },
   };
 }

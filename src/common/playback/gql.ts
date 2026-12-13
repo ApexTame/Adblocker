@@ -260,7 +260,10 @@ function buildGqlHeaders(captured: GqlHeaders, anonymous?: boolean): GqlHeaders 
     if (!value) continue;
 
     const lower = key.toLowerCase();
-    if (anonymous && (lower === 'authorization' || lower.includes('device-id'))) {
+    if (
+      anonymous &&
+      (lower === 'authorization' || lower.includes('device-id') || lower === 'client-session-id')
+    ) {
       continue;
     }
 
