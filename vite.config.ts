@@ -72,7 +72,7 @@ function extensionBuildPlugin(): Plugin {
       const overlayCss = compileScss('overlay.scss');
       const workerSource = await bundleIife('src/content/worker.ts', 'worker.js');
 
-      const [pageJs, backgroundJs, bridgeJs, iconSvg, rulesJson, popupHtml, popupJs, popupCss] =
+      const [pageJs, backgroundJs, bridgeJs, iconSvg, rulesJson, indexHtml, popupJs, popupCss] =
         await Promise.all([
           bundleIife('src/content/page.ts', 'page.js', {
             WORKER_SOURCE: JSON.stringify(workerSource),
@@ -83,7 +83,7 @@ function extensionBuildPlugin(): Plugin {
           bundleIife('src/content/bridge.ts', 'bridge.js'),
           readFile(resolve(rootDir, 'src/assets/icons/mark.svg')),
           readFile(resolve(rootDir, 'src/background/rules.json')),
-          readFile(resolve(distDir, 'chromium/popup.html')),
+          readFile(resolve(distDir, 'chromium/index.html')),
           readFile(resolve(distDir, 'chromium/popup.js')),
           readFile(resolve(distDir, 'chromium/popup.css')),
         ]);
@@ -92,7 +92,7 @@ function extensionBuildPlugin(): Plugin {
         'page.js': Buffer.from(pageJs),
         'background.js': Buffer.from(backgroundJs),
         'bridge.js': Buffer.from(bridgeJs),
-        'popup.html': popupHtml,
+        'index.html': indexHtml,
         'popup.js': popupJs,
         'popup.css': popupCss,
         'stream.css': Buffer.from(compileScss('stream.scss')),
@@ -132,7 +132,6 @@ function extensionBuildPlugin(): Plugin {
 }
 
 export default defineConfig({
-  root: resolve(rootDir, 'src/ui/popup'),
   base: './',
   plugins: [react(), extensionBuildPlugin()],
   build: {
@@ -142,7 +141,7 @@ export default defineConfig({
     assetsDir: '',
     cssCodeSplit: false,
     rollupOptions: {
-      input: resolve(rootDir, 'src/ui/popup/popup.html'),
+      input: resolve(rootDir, 'index.html'),
       output: {
         entryFileNames: 'popup.js',
         assetFileNames: (asset) => {

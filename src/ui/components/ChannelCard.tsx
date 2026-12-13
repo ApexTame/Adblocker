@@ -1,7 +1,8 @@
+import { useState } from 'react';
 import type { BlockSource, TabStatus } from '../../common/activity.ts';
+import { formatChannelName, formatStatCount } from '../../common/format.ts';
 import { Icon } from './Icon.tsx';
 import { SectionCard } from './SectionCard.tsx';
-import { StatsGrid } from './StatsGrid.tsx';
 
 const sourceLabels: Record<BlockSource, string> = {
   backup: 'HD Backup',
@@ -29,6 +30,8 @@ export function ChannelCard({
   busy,
   onToggleWhitelist,
 }: ChannelCardProps) {
+  const [failedAvatar, setFailedAvatar] = useState<string>();
+
   const routeState = whitelisted ? 'whitelisted' : (status?.state ?? 'idle');
   const routeLabel = whitelisted
     ? 'Whitelisted'
@@ -44,34 +47,41 @@ export function ChannelCard({
               : 'Blocking ads'
             : 'Protected';
 
+  const channelLabel = channel ? formatChannelName(status?.displayName ?? channel) : undefined;
+  const avatar = status?.avatar && status.avatar !== failedAvatar ? status.avatar : undefined;
+  const count = status?.totalBlocked ?? totalBlocked;
+  const countLabel = count === 1 ? '1 ad blocked' : `${formatStatCount(count)} ads blocked`;
+
   return (
     <SectionCard label="Channel protection">
       <div className="ta-channel-body">
-        <div className="ta-channel-top">
-          <div className="ta-channel-identity">
-            <span className="ta-channel-icon" data-live={Boolean(channel)}>
-              <Icon name="channel" size={14} />
-            </span>
-            <h2 title={channel}>{channel || (hasTab ? 'Twitch' : 'No active stream')}</h2>
+        <div className="ta-channel-identity">
+          {channelLabel &&
+            (avatar ? (
+              <img
+                className="ta-channel-avatar"
+                src={avatar}
+                alt=""
+                width="34"
+                height="34"
+                onError={() => setFailedAvatar(avatar)}
+              />
+            ) : (
+              <span className="ta-channel-avatar ta-channel-fallback" aria-hidden="true">
+                {channelLabel.charAt(0)}
+              </span>
+            ))}
+          <div className="ta-channel-meta">
+            <h2 title={channelLabel}>{channelLabel || (hasTab ? 'Twitch' : 'No active stream')}</h2>
+            <span className="ta-channel-sub">{hasTab ? countLabel : `${countLabel} total`}</span>
           </div>
-          <span className="ta-route-chip" data-state={routeState}>
-            {routeLabel}
-          </span>
         </div>
-
-        <StatsGrid
-          blocked={status?.blocked ?? 0}
-          backups={status?.backups ?? 0}
-          totalBlocked={status?.totalBlocked ?? totalBlocked}
-          hasTabStats={Boolean(status)}
-        />
-
-        {!hasTab && (
-          <p className="ta-channel-hint">Open any Twitch channel to track live ad blocking.</p>
-        )}
+        <span className="ta-route-chip" data-state={routeState}>
+          {routeLabel}
+        </span>
       </div>
 
-      {channel && (
+      {channel && channelLabel && (
         <button
           type="button"
           className="ta-card-action"
@@ -81,7 +91,7 @@ export function ChannelCard({
           onClick={onToggleWhitelist}
         >
           <Icon name={whitelisted ? 'protect' : 'allow'} size={15} />
-          {whitelisted ? `Resume blocking on ${channel}` : `Allow ads on ${channel}`}
+          {whitelisted ? `Resume blocking on ${channelLabel}` : `Allow ads on ${channelLabel}`}
         </button>
       )}
     </SectionCard>

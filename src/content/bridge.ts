@@ -46,6 +46,7 @@ function pushSettings() {
     {
       twitchAdblockerSettings: {
         stream: settings.stream,
+        indicator: settings.indicator,
         whitelist: settings.whitelist,
       },
     },
@@ -104,12 +105,68 @@ window.addEventListener('message', (event) => {
   }
 });
 
+function isTrustedAvatarUrl(value: string): boolean {
+  if (!URL.canParse(value)) return false;
+  const url = new URL(value);
+  return (
+    url.protocol === 'https:' &&
+    (url.hostname === 'jtvnw.net' || url.hostname.endsWith('.jtvnw.net'))
+  );
+}
+
+function readChannelProfile(channel?: string): { avatar?: string; displayName?: string } {
+  if (!channel) return {};
+
+  let avatar: string | undefined;
+  const candidates = document.querySelectorAll<HTMLImageElement>(
+    [
+      '[data-a-target="channel-info-content"] img[src*="jtv_user_pictures"]',
+      '.channel-info-content img[src*="jtv_user_pictures"]',
+      `a[href="/${channel}" i] img[src*="jtv_user_pictures"]`,
+      `img.tw-image-avatar[alt="${channel}" i]`,
+    ].join(', '),
+  );
+
+  for (const img of candidates) {
+    if (isTrustedAvatarUrl(img.src)) {
+      avatar = img.src;
+      break;
+    }
+  }
+
+  if (!avatar) {
+    const ogUrl = document
+      .querySelector<HTMLMetaElement>('meta[property="og:url"]')
+      ?.content?.toLowerCase();
+    const ogImage = document.querySelector<HTMLMetaElement>('meta[property="og:image"]')?.content;
+    if (ogImage && ogUrl?.endsWith(`/${channel}`) && isTrustedAvatarUrl(ogImage)) {
+      avatar = ogImage;
+    }
+  }
+
+  let displayName: string | undefined;
+  for (const heading of document.querySelectorAll<HTMLElement>(
+    '[data-a-target="channel-info-content"] h1, .channel-info-content h1, main h1',
+  )) {
+    const text = heading.textContent?.trim();
+    if (text && text.toLowerCase() === channel) {
+      displayName = text;
+      break;
+    }
+  }
+
+  return {
+    ...(avatar ? { avatar } : {}),
+    ...(displayName ? { displayName } : {}),
+  };
+}
+
 api.runtime.onMessage.addListener((message, sender, reply) => {
   if (sender.id !== api.runtime.id || message?.type !== 'counters') return;
-  syncChannel();
+  const channel = syncChannel();
   const countdown = document.querySelector(
     ':is([data-a-target="video-player"], .video-player) [data-a-target="video-ad-countdown"]',
   );
   const adPlaying = Boolean(countdown?.textContent?.trim() && countdown.getClientRects().length);
-  reply({ ...stats, adPlaying });
+  reply({ ...stats, adPlaying, ...readChannelProfile(channel) });
 });

@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { formatBadgeCount, formatStatCount, formatTime } from '../src/common/format.ts';
+import {
+  formatBadgeCount,
+  formatChannelName,
+  formatStatCount,
+  formatTime,
+} from '../src/common/format.ts';
 
 test('formatBadgeCount formats toolbar counts compactly', () => {
   assert.equal(formatBadgeCount(0), '');
@@ -14,7 +19,7 @@ test('formatBadgeCount formats toolbar counts compactly', () => {
   assert.equal(formatBadgeCount(150_000), '99k+');
 });
 
-test('formatStatCount and formatTime stay clean across edge values', () => {
+test('formatStatCount, formatTime, and formatChannelName stay clean across edge values', () => {
   assert.equal(formatStatCount(0), '0');
   assert.equal(formatStatCount(1234), '1,234');
   assert.equal(formatStatCount(12_500), '12.5k');
@@ -22,4 +27,7 @@ test('formatStatCount and formatTime stay clean across edge values', () => {
   assert.equal(formatTime(0), '0:00');
   assert.equal(formatTime(65), '1:05');
   assert.equal(formatTime(-3), '0:00');
+  assert.equal(formatChannelName('acie'), 'Acie');
+  assert.equal(formatChannelName('KaiCenat'), 'KaiCenat');
+  assert.equal(formatChannelName('  '), '');
 });

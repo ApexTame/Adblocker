@@ -77,8 +77,10 @@ export function Popup() {
         </SettingRow>
         <SettingRow
           icon={<Icon name="shield" />}
-          title="Player overlay"
-          description={settings.stream ? 'Show pill during ad breaks' : 'Enable video ads first'}
+          title="Adblocker notification"
+          description={
+            settings.stream ? 'Show notice on player during ads' : 'Enable video ads first'
+          }
         >
           <Switch
             id="indicator"
@@ -95,7 +97,7 @@ export function Popup() {
           onClick={() => setPreview(!preview)}
         >
           <Icon name={preview ? 'previewOff' : 'preview'} size={15} />
-          {preview ? 'Close preview' : 'Preview overlay'}
+          {preview ? 'Close preview' : 'Preview notification'}
         </button>
       </SectionCard>
 

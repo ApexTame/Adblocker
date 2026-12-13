@@ -72,12 +72,14 @@ export function usePopupState() {
   async function update(patch: Partial<Settings>) {
     if (!settings || busy) return false;
     const next = { ...settings, ...patch };
+    const needsReload =
+      patch.stream !== undefined || patch.display !== undefined || patch.whitelist !== undefined;
     setBusy(true);
     setError('');
     try {
       if ((await api.runtime.sendMessage(next)) !== true) throw new Error('Save failed');
       setSettings(next);
-      setChanged(true);
+      if (needsReload) setChanged(true);
       return true;
     } catch {
       setError('Could not save settings. Try again.');

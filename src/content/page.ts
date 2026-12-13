@@ -16,14 +16,14 @@ declare const WORKER_SOURCE: string;
 const catalog: Catalog = new Map();
 const capturedHeaders: GqlHeaders = {};
 const workers = new Set<Worker>();
-const updateBadge = shieldAdBreaks();
+const shield = shieldAdBreaks();
 
 let whitelist = new Set<string>();
 
 startGapJumper();
 
 function reportActivity(activity: Activity): void {
-  updateBadge(activity);
+  shield.report(activity);
   window.postMessage({ twitchAdblockerActivity: activity }, location.origin);
 }
 
@@ -89,7 +89,13 @@ window.addEventListener('message', (event) => {
   if (event.source !== window || event.origin !== location.origin || !event.data) return;
 
   const incoming = event.data.twitchAdblockerSettings;
-  if (incoming && typeof incoming === 'object' && Array.isArray(incoming.whitelist)) {
+  if (!incoming || typeof incoming !== 'object') return;
+
+  if (typeof incoming.indicator === 'boolean') {
+    shield.setEnabled(incoming.indicator);
+  }
+
+  if (Array.isArray(incoming.whitelist)) {
     whitelist = new Set(
       incoming.whitelist.filter((item: unknown): item is string => typeof item === 'string'),
     );

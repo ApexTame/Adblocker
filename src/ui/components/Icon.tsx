@@ -4,11 +4,9 @@ import {
   Eye,
   EyeOff,
   Layers,
-  Radio,
   RotateCw,
   ShieldCheck,
   ShieldOff,
-  Sparkles,
   Tv,
   Volume2,
 } from 'lucide-react';
@@ -24,12 +22,10 @@ const icons = {
   check: Check,
   reload: RotateCw,
   shield: ShieldCheck,
-  channel: Radio,
-  spark: Sparkles,
   volume: Volume2,
 } as const;
 
-export type IconName = keyof typeof icons;
+type IconName = keyof typeof icons;
 
 export function Icon({ name, size = 16 }: { name: IconName; size?: number }) {
   const Glyph = icons[name];

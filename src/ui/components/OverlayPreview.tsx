@@ -16,7 +16,7 @@ export function OverlayPreview() {
   }, []);
 
   return (
-    <SectionCard label="Overlay preview" heading="Player overlay preview">
+    <SectionCard label="Notification preview" heading="Notification preview">
       <div className="ta-preview-stage">
         <div className="ta-preview-top">
           <BlockingBadge seconds={seconds} sourceLabel="HD" />

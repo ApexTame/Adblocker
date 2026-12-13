@@ -12,7 +12,11 @@ const context = await chromium.launchPersistentContext('', {
 
 const master = 'https://usher.ttvnw.net/api/v2/channel/hls/demo.m3u8?token=orig&sig=orig';
 const cdn = 'https://test.playlist.ttvnw.net/';
+const avatarUrl = 'https://static-cdn.jtvnw.net/jtv_user_pictures/demo-profile_image-70x70.png';
 const mockPage = [
+  '<div data-a-target="channel-info-content"><img class="tw-image-avatar" src="' +
+    avatarUrl +
+    '" alt="demo" /><h1>demo</h1></div>',
   '<div data-test-selector="sda-container">Banner</div>',
   '<div data-a-target="shoppable-ad-surface">Shop overlay</div>',
   '<div data-a-target="shoppable-video-card">Quick Shop</div>',
@@ -74,6 +78,15 @@ await context.route('https://**/*', async (route) => {
   }
   if (url === cdn + 'native.m3u8') return serve(nativeMedia);
   if (url === cdn + 'fresh.m3u8') return serve(clean);
+  if (url === avatarUrl) {
+    return route.fulfill({
+      body: Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8b8AAAAASUVORK5CYII=',
+        'base64',
+      ),
+      contentType: 'image/png',
+    });
+  }
   if (url.startsWith('https://edge.ads.twitch.tv/')) {
     return route.abort();
   }
@@ -187,6 +200,14 @@ try {
   }
   assert.equal(toolbarBadge, '3');
 
+  // Bridge reads the channel's jtvnw.net profile picture and display name from the page.
+  const counters = await worker.evaluate(
+    (tabId) => chrome.tabs.sendMessage(tabId, { type: 'counters' }, { frameId: 0 }),
+    twitchTabId,
+  );
+  assert.equal(counters.avatar, avatarUrl);
+  assert.equal(counters.displayName, 'demo');
+
   // Badge stays hidden by default so viewing is completely unobstructed.
   const badge = page.locator('[data-twitch-ad-overlay="blocking"]');
   assert.equal(await badge.count(), 0);
@@ -194,14 +215,15 @@ try {
   const popup = await context.newPage();
   popup.on('pageerror', (error) => errors.push(error.message));
   popup.setDefaultTimeout(5000);
-  await popup.goto(worker.url().replace('background.js', 'popup.html'));
+  await popup.goto(worker.url().replace('background.js', 'index.html'));
   await popup.getByText('Twitch Adblocker').waitFor();
   assert.equal(
     await popup.evaluate(() => getComputedStyle(document.body).backgroundColor),
     'rgb(5, 5, 6)',
   );
   assert.equal(await popup.getByText('Proxy settings').count(), 0);
-  await popup.getByRole('button', { name: 'Preview overlay' }).click();
+  await popup.getByText('Adblocker notification').waitFor();
+  await popup.getByRole('button', { name: 'Preview notification' }).click();
   await popup.locator('.ta-badge time').waitFor();
   await popup.locator('.ta-badge').getByText('HD').waitFor();
   assert.equal(await popup.locator('.ta-badge svg').count(), 0);
@@ -212,8 +234,10 @@ try {
     await popup.locator('#' + id).click();
     await popup.waitForSelector('input:enabled');
   };
+  // Toggling Adblocker notification ON shows the notice immediately on an already-open tab (no reload needed).
   await toggle('indicator');
   assert.deepEqual(await registrations(), ['bridge', 'display', 'indicator', 'stream']);
+  await badge.getByText('Blocking ads').waitFor();
   await page.reload();
   assert.equal(await fromPage(), clean);
   await badge.getByText('Blocking ads').waitFor();

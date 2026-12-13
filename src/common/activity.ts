@@ -15,11 +15,13 @@ export interface AdBlockedEvent {
 
 export interface TabStatus {
   state: ProtectionState;
-  source?: BlockSource;
+  source?: BlockSource | undefined;
   adPlaying: boolean;
   blocked: number;
   backups: number;
   totalBlocked: number;
+  avatar?: string | undefined;
+  displayName?: string | undefined;
 }
 
 const sources = new Set<string>(['backup', 'archive', 'blank', 'csai']);

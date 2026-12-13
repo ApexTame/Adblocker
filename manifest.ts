@@ -24,7 +24,7 @@ export function createManifest(target: BrowserTarget) {
       rule_resources: [{ id: 'display', enabled: true, path: 'rules.json' }],
     },
     icons,
-    action: { default_title: 'Twitch Adblocker', default_popup: 'popup.html', default_icon: icons },
+    action: { default_title: 'Twitch Adblocker', default_popup: 'index.html', default_icon: icons },
     ...(target === 'firefox'
       ? {
           background: { scripts: ['background.js'] },

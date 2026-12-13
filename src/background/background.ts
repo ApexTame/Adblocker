@@ -105,6 +105,15 @@ async function tabStatus(tabId: number): Promise<TabStatus> {
   else if (channel && settings.whitelist.includes(channel)) state = 'whitelisted';
   else if (current?.state === 'blocking') state = 'blocking';
   const blocked = typeof current?.blocked === 'number' ? current.blocked : 0;
+  const avatar =
+    typeof current?.avatar === 'string' &&
+    /^https:\/\/(?:[\w-]+\.)*jtvnw\.net\//.test(current.avatar)
+      ? current.avatar
+      : undefined;
+  const displayName =
+    typeof current?.displayName === 'string' && current.displayName.length <= 25
+      ? current.displayName
+      : undefined;
   await updateTabBadge(tabId, blocked, state);
   return {
     state,
@@ -113,6 +122,8 @@ async function tabStatus(tabId: number): Promise<TabStatus> {
     blocked,
     backups: typeof current?.backups === 'number' ? current.backups : 0,
     totalBlocked,
+    avatar,
+    displayName,
   };
 }
 
@@ -161,7 +172,7 @@ api.runtime.onMessage.addListener((message, sender, reply) => {
     return;
   }
 
-  if (sender.url !== api.runtime.getURL('popup.html')) return;
+  if (sender.url !== api.runtime.getURL('index.html')) return;
 
   if (message.type === 'status' && Number.isInteger(message.tabId)) {
     tabStatus(message.tabId).then(reply, () => reply(null));

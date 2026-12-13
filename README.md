@@ -24,7 +24,7 @@ All requests stay directly between your browser and Twitch:
 - **Toolbar ad counter badge** — Displays the live number of ads blocked on the current Twitch tab directly on the extension icon.
 - **Video ads** — Enables or disables live stream and VOD ad blocking.
 - **Display ads** — Independently controls banners, shoppable cards and overlay filtering.
-- **Player overlay** — Optional dark-black floating pill shown inside the player during active ad breaks (off by default so viewing stays unobstructed), with a live preview in the popup.
+- **Adblocker notification** — Optional dark-black floating notice shown on the player during active ad breaks (off by default so viewing stays unobstructed), with a live preview in the popup.
 - **Channel whitelist** — Allows video ads on a specific channel while keeping display filtering independent.
 
 Preferences and total blocked counts live in local extension storage with no analytics or viewing history.
