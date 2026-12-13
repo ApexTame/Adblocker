@@ -239,7 +239,27 @@ try {
   assert.deepEqual(await registrations(), ['bridge', 'display', 'indicator', 'stream']);
   await badge.getByText('Blocking ads').waitFor();
   await page.reload();
+  let resetBadge = 'pending';
+  for (let i = 0; i < 20; i++) {
+    resetBadge = await worker.evaluate(
+      (tabId) => chrome.action.getBadgeText({ tabId }),
+      twitchTabId,
+    );
+    if (resetBadge === '') break;
+    await delay(100);
+  }
+  assert.equal(resetBadge, '');
   assert.equal(await fromPage(), clean);
+  let postReloadBadge = '';
+  for (let i = 0; i < 20; i++) {
+    postReloadBadge = await worker.evaluate(
+      (tabId) => chrome.action.getBadgeText({ tabId }),
+      twitchTabId,
+    );
+    if (postReloadBadge === '1') break;
+    await delay(100);
+  }
+  assert.equal(postReloadBadge, '1');
   await badge.getByText('Blocking ads').waitFor();
   assert.equal(await badge.evaluate((node) => getComputedStyle(node).pointerEvents), 'none');
   const muted = () =>

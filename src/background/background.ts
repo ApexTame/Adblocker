@@ -135,12 +135,12 @@ api.runtime.onStartup.addListener(() => {
   void refresh();
 });
 
-api.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
-  if (changeInfo.url && !isTwitchUrl(changeInfo.url)) {
+api.tabs.onUpdated.addListener((tabId, changeInfo) => {
+  if (changeInfo.status === 'loading') {
     void clearTabBadge(tabId);
     return;
   }
-  if (changeInfo.status === 'loading' && (!tab.url || !isTwitchUrl(tab.url))) {
+  if (changeInfo.url && !isTwitchUrl(changeInfo.url)) {
     void clearTabBadge(tabId);
   }
 });

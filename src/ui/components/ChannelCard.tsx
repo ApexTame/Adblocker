@@ -49,7 +49,7 @@ export function ChannelCard({
 
   const channelLabel = channel ? formatChannelName(status?.displayName ?? channel) : undefined;
   const avatar = status?.avatar && status.avatar !== failedAvatar ? status.avatar : undefined;
-  const count = status?.totalBlocked ?? totalBlocked;
+  const count = hasTab ? (status?.blocked ?? 0) : totalBlocked;
   const countLabel = count === 1 ? '1 ad blocked' : `${formatStatCount(count)} ads blocked`;
 
   return (

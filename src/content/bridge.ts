@@ -13,7 +13,7 @@ function fresh(channel?: string): ChannelStats {
   return { channel, state: 'ready', source: undefined, blocked: 0, backups: 0 };
 }
 
-let stats: ChannelStats = fresh();
+let stats: ChannelStats = fresh(channelFromUrl(location.href));
 let settings: Settings | undefined;
 
 function reportBadge(delta = 0) {
@@ -30,6 +30,8 @@ function reportBadge(delta = 0) {
     // Ignore when extension context reloads.
   }
 }
+
+reportBadge(0);
 
 function syncChannel() {
   const channel = channelFromUrl(location.href);
