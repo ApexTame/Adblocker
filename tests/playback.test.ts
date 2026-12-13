@@ -412,3 +412,26 @@ test('prefers anonymous HD backup (stripping session headers) and HD archive ove
   assert.equal(await (await fetch(media)).text(), windowAt(12));
   assert.equal(events.at(-1)?.quality, 'HD');
 });
+
+test('non-stitched active ad markers over live video strip cleanly and emit HD blocking activity', async (t) => {
+  const now = t.mock.method(Date, 'now', () => 30_000);
+  const { fetch, state, events, poll } = fixture();
+  await fetch(master);
+  await poll();
+
+  state.native =
+    '#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:20\n#EXT-X-DATERANGE:ID="ad-1",CLASS="twitch-maf-ad",SCTE35-OUT=0x01\n#EXTINF:2,live\nhttps://test.ttvnw.net/20.ts';
+  const cleaned = await poll();
+  assert.ok(!cleaned.includes('twitch-maf-ad'));
+  assert.equal(events.at(-1)?.state, 'blocking');
+  assert.equal(events.at(-1)?.source, 'csai');
+  assert.equal(events.at(-1)?.quality, 'HD');
+
+  // Lone CUE-IN after break clears back to idle once clean polls pass.
+  for (let i = 1; i <= 3; i++) {
+    now.mock.mockImplementation(() => 30_000 + i * 2500);
+    state.native = windowAt(20 + i);
+    await poll();
+  }
+  assert.equal(events.at(-1)?.state, 'idle');
+});

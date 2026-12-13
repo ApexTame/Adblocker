@@ -204,11 +204,11 @@ export function recovery({
       // and trailing ad prefetch/part lines without swapping away from live video.
       const cleaned = stripAdMarkers(native, onBlankUri, playlistUrl);
 
-      if (detection.stitched) {
+      if (detection.stitched || detection.activeMarker) {
         lastAd = now;
         cleanCount = 0;
         pool.prewarm();
-        recordOutput(cleaned, 'csai');
+        recordOutput(cleaned, 'csai', qualityTag(target));
       } else {
         const end = lastSequence(cleaned);
         if (end !== undefined) {

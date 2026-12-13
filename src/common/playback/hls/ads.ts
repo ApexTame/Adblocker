@@ -6,6 +6,7 @@ export interface AdDetection {
   kind: AdClass;
   adSegments: number[];
   stitched: boolean;
+  activeMarker: boolean;
 }
 
 interface ParsedSegment {
@@ -64,6 +65,10 @@ function isStitchedMarker(line: string): boolean {
   const cls = quotedAttr(line, 'CLASS');
   const id = quotedAttr(line, 'ID');
   return cls.startsWith('twitch-stitched') || id.startsWith('stitched-ad');
+}
+
+function isActiveAdMarker(line: string): boolean {
+  return isAdDaterange(line) && !line.startsWith('#EXT-X-CUE-IN');
 }
 
 export function isAdDaterange(line: string): boolean {
@@ -204,9 +209,12 @@ export function detectAds(body: string): AdDetection {
     if (isAd) adSegments.push(i);
   }
 
-  if (adSegments.length > 0) return { kind: 'ssai', adSegments, stitched };
-  if (trimmed.some(isAdDaterange)) return { kind: 'marked_live', adSegments, stitched };
-  return { kind: 'none', adSegments, stitched: false };
+  const activeMarker = trimmed.some(isActiveAdMarker);
+  if (adSegments.length > 0) return { kind: 'ssai', adSegments, stitched, activeMarker };
+  if (trimmed.some(isAdDaterange)) {
+    return { kind: 'marked_live', adSegments, stitched, activeMarker };
+  }
+  return { kind: 'none', adSegments, stitched: false, activeMarker: false };
 }
 
 export function hasAds(body: string): boolean {
