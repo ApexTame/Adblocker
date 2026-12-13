@@ -1,3 +1,6 @@
+$font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+$font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
 .ta-ui {
   --ta-bg: #050506;
   --ta-surface: #0b0b0e;
@@ -18,29 +21,25 @@
   --ta-warn-tint: rgba(245, 158, 11, 0.14);
   --ta-danger: #ef4444;
   --ta-danger-tint: rgba(239, 68, 68, 0.14);
+
   color-scheme: dark;
-  font:
-    13px/1.4 -apple-system,
-    BlinkMacSystemFont,
-    'Segoe UI',
-    system-ui,
-    sans-serif;
+  font: 13px/1.4 #{$font-sans};
   color: var(--ta-text);
   -webkit-font-smoothing: antialiased;
+
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+
+  svg {
+    display: block;
+    flex: none;
+  }
 }
 
-.ta-ui *,
-.ta-ui *::before,
-.ta-ui *::after {
-  box-sizing: border-box;
-}
-
-.ta-ui svg {
-  display: block;
-  flex: none;
-}
-
-/* Shared "Blocking ads" tooltip (used inside Twitch player & popup preview) */
+// Shared "Blocking ads" tooltip (used inside Twitch player & popup preview)
 .ta-badge {
   display: inline-flex;
   align-items: center;
@@ -53,36 +52,31 @@
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
-  font:
-    600 11px/1.2 -apple-system,
-    BlinkMacSystemFont,
-    'Segoe UI',
-    system-ui,
-    sans-serif;
+  font: 600 11px/1.2 #{$font-sans};
   letter-spacing: -0.01em;
   color: var(--ta-text);
   white-space: nowrap;
-}
 
-.ta-badge-label {
-  color: var(--ta-text);
-}
+  &-label {
+    color: var(--ta-text);
+  }
 
-.ta-badge-tag {
-  color: var(--ta-accent-soft);
-  font-weight: 600;
-}
+  &-tag {
+    color: var(--ta-accent-soft);
+    font-weight: 600;
 
-.ta-badge-tag[hidden] {
-  display: none;
-}
+    &[hidden] {
+      display: none;
+    }
+  }
 
-.ta-badge time {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 11px;
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-  color: var(--ta-muted);
+  time {
+    font-family: $font-mono;
+    font-size: 11px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    color: var(--ta-muted);
+  }
 }
 
 @media (prefers-reduced-transparency: reduce) {

@@ -7,7 +7,7 @@
     "node": ">=22.18"
   },
   "scripts": {
-    "build": "tsx scripts/build.tsx",
+    "build": "vite build",
     "lint": "eslint . --max-warnings=0",
     "typecheck": "tsc --noEmit",
     "format": "prettier --write .",
@@ -23,15 +23,16 @@
     "@types/node": "24.19.5",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
-    "esbuild": "0.28.2",
+    "@vitejs/plugin-react": "^6.3.1",
     "eslint": "10.17.0",
     "fflate": "0.8.4",
     "globals": "17.15.0",
     "playwright-core": "1.64.0",
     "prettier": "3.10.2",
-    "tsx": "4.23.15",
+    "sass": "^1.109.0",
     "typescript": "6.0.3",
-    "typescript-eslint": "8.75.0"
+    "typescript-eslint": "8.75.0",
+    "vite": "^8.4.2"
   },
   "dependencies": {
     "lucide-react": "1.91.0",

@@ -33,13 +33,14 @@ Preferences and total blocked counts live in local extension storage with no ana
 
 ```text
 manifest.ts             # Manifest V3 generator for Chromium and Firefox
-scripts/build.tsx       # esbuild bundler, icon rasterizer and ZIP packager
+vite.config.ts          # Vite + Sass bundler, icon rasterizer and ZIP packager
 src/
   assets/
     icons/              # Vector brand mark (rasterized to 16..128px PNGs)
-    style/              # Dark-black theme, popup, overlay and content CSS
+    style/              # Dark-black theme, popup, overlay and content SCSS
   background/           # Service worker, toolbar badge manager and DNR rules
   common/               # Shared settings, activity types, formatters and playback engine
+    playback/           # GQL, backup pool, blank fallback, recovery and modular HLS parser
   content/              # Isolated bridge, MAIN world hooks and player worker wrapper
   player/               # MSE gap-jumper and Shadow DOM blocking overlay controller
   ui/

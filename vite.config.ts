@@ -1,0 +1,155 @@
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { Resvg } from '@resvg/resvg-js';
+import react from '@vitejs/plugin-react';
+import { zipSync } from 'fflate';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import * as sass from 'sass';
+import { build as viteBuild, defineConfig, type Plugin } from 'vite';
+import { createManifest } from './manifest.ts';
+import { BlockingBadge } from './src/ui/components/BlockingBadge.tsx';
+
+const rootDir = dirname(fileURLToPath(import.meta.url));
+const styleDir = resolve(rootDir, 'src/assets/style');
+const distDir = resolve(rootDir, 'dist');
+
+function compileScss(file: string): string {
+  return sass.compile(resolve(styleDir, file), { style: 'compressed' }).css;
+}
+
+async function bundleIife(
+  entry: string,
+  fileName: string,
+  define: Record<string, string> = {},
+): Promise<string> {
+  const result = await viteBuild({
+    configFile: false,
+    logLevel: 'silent',
+    define: {
+      'process.env.NODE_ENV': '"production"',
+      ...define,
+    },
+    build: {
+      write: false,
+      target: ['chrome120', 'firefox142'],
+      minify: true,
+      lib: {
+        entry: resolve(rootDir, entry),
+        formats: ['iife'],
+        name: 'TwitchAdblocker',
+        fileName: () => fileName,
+      },
+      rollupOptions: {
+        output: {
+          extend: true,
+        },
+      },
+    },
+  });
+
+  const outputs = Array.isArray(result) ? result : [result];
+  for (const output of outputs) {
+    if (!('output' in output)) continue;
+    const chunk = output.output.find((item) => item.type === 'chunk');
+    if (chunk && chunk.type === 'chunk') {
+      return chunk.code;
+    }
+  }
+
+  throw new Error(`Failed to bundle ${entry}`);
+}
+
+function extensionBuildPlugin(): Plugin {
+  return {
+    name: 'twitch-adblocker-extension',
+    async closeBundle() {
+      const overlayHtml = renderToStaticMarkup(
+        createElement('div', { className: 'ta-ui' }, createElement(BlockingBadge)),
+      );
+
+      const overlayCss = compileScss('overlay.scss');
+      const workerSource = await bundleIife('src/content/worker.ts', 'worker.js');
+
+      const [pageJs, backgroundJs, bridgeJs, iconSvg, rulesJson, popupHtml, popupJs, popupCss] =
+        await Promise.all([
+          bundleIife('src/content/page.ts', 'page.js', {
+            WORKER_SOURCE: JSON.stringify(workerSource),
+            OVERLAY_HTML: JSON.stringify(overlayHtml),
+            OVERLAY_CSS: JSON.stringify(overlayCss),
+          }),
+          bundleIife('src/background/background.ts', 'background.js'),
+          bundleIife('src/content/bridge.ts', 'bridge.js'),
+          readFile(resolve(rootDir, 'src/assets/icons/mark.svg')),
+          readFile(resolve(rootDir, 'src/background/rules.json')),
+          readFile(resolve(distDir, 'chromium/popup.html')),
+          readFile(resolve(distDir, 'chromium/popup.js')),
+          readFile(resolve(distDir, 'chromium/popup.css')),
+        ]);
+
+      const files: Record<string, Uint8Array> = {
+        'page.js': Buffer.from(pageJs),
+        'background.js': Buffer.from(backgroundJs),
+        'bridge.js': Buffer.from(bridgeJs),
+        'popup.html': popupHtml,
+        'popup.js': popupJs,
+        'popup.css': popupCss,
+        'stream.css': Buffer.from(compileScss('stream.scss')),
+        'display.css': Buffer.from(compileScss('display.scss')),
+        'indicator.css': Buffer.from(compileScss('indicator.scss')),
+        'rules.json': rulesJson,
+      };
+
+      for (const browser of ['chromium', 'firefox'] as const) {
+        const manifest = createManifest(browser);
+
+        for (const [size, iconPath] of Object.entries(manifest.icons)) {
+          files[iconPath] ??= new Resvg(iconSvg, {
+            fitTo: { mode: 'width', value: Number(size) },
+          })
+            .render()
+            .asPng();
+        }
+
+        const entries: Record<string, Uint8Array> = {
+          ...files,
+          'manifest.json': Buffer.from(JSON.stringify(manifest, null, 2) + '\n'),
+        };
+
+        for (const [name, buffer] of Object.entries(entries)) {
+          const target = resolve(distDir, browser, name);
+          await mkdir(dirname(target), { recursive: true });
+          await writeFile(target, buffer);
+        }
+
+        const archive = resolve(distDir, `twitch-adblocker-${browser}.zip`);
+        await writeFile(archive, zipSync(entries));
+        console.log(`Built dist/${browser} and dist/twitch-adblocker-${browser}.zip`);
+      }
+    },
+  };
+}
+
+export default defineConfig({
+  root: resolve(rootDir, 'src/ui/popup'),
+  base: './',
+  plugins: [react(), extensionBuildPlugin()],
+  build: {
+    outDir: resolve(distDir, 'chromium'),
+    emptyOutDir: true,
+    target: ['chrome120', 'firefox142'],
+    assetsDir: '',
+    cssCodeSplit: false,
+    rollupOptions: {
+      input: resolve(rootDir, 'src/ui/popup/popup.html'),
+      output: {
+        entryFileNames: 'popup.js',
+        assetFileNames: (asset) => {
+          const name = asset.names?.[0] ?? '';
+          return name.endsWith('.css') ? 'popup.css' : 'assets/[name][extname]';
+        },
+      },
+    },
+  },
+});

@@ -1,4 +1,4 @@
-/* The player and chat can both live inside shared layout wrappers. */
+// The player and chat can both live inside shared layout wrappers.
 [data-test-selector='display-ad'],
 [data-test-selector='ad-banner'],
 [data-test-selector='sda-wrapper'],
@@ -38,11 +38,13 @@ iframe[src*='.amazon-adsystem.com/'],
   display: none !important;
 }
 
-.video-player--stream-display-ad .video-player__container,
-.video-player--stream-display-ad .video-player__default-player,
-.video-player--stream-display-ad .video-player__video-container {
-  transform: none !important;
-  inset: 0 !important;
-  width: 100% !important;
-  height: 100% !important;
+.video-player--stream-display-ad {
+  .video-player__container,
+  .video-player__default-player,
+  .video-player__video-container {
+    transform: none !important;
+    inset: 0 !important;
+    width: 100% !important;
+    height: 100% !important;
+  }
 }

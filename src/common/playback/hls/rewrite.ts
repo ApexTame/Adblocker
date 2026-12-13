@@ -1,0 +1,212 @@
+import { isAdDaterange, isCleanBackup } from './ads.ts';
+import { isMediaHost } from './manifest.ts';
+
+const ARCHIVE_SEGMENT_TAGS = [
+  '#EXTINF:',
+  '#EXT-X-PROGRAM-DATE-TIME:',
+  '#EXT-X-DISCONTINUITY',
+  '#EXT-X-BYTERANGE:',
+  '#EXT-X-DATERANGE:',
+  '#EXT-X-KEY:',
+  '#EXT-X-GAP',
+  '#EXT-X-BITRATE:',
+] as const;
+
+function resolveTrustedUri(value: string, base: string): string {
+  const url = new URL(value, base);
+  if (!isMediaHost(url)) throw new Error('Unexpected media host');
+  return url.href;
+}
+
+// A new playback session can start at media sequence zero even hours into a stream.
+// Use Twitch's shared live sequence to stay on the player's original timeline.
+export function alignLive(body: string, timeline: { offset?: number }, switching: boolean): string {
+  const media = /^#EXT-X-MEDIA-SEQUENCE:(\d+)/m.exec(body);
+  const live = /^#EXT-X-TWITCH-LIVE-SEQUENCE:(\d+)/m.exec(body);
+  if (!media || !live || body.includes('#EXT-X-KEY:')) return body;
+
+  const nativeOffset = Number(media[1]) - Number(live[1]);
+  timeline.offset ??= nativeOffset;
+
+  if (!switching || timeline.offset === nativeOffset) return body;
+
+  const sequence = Number(live[1]) + timeline.offset;
+  if (!Number.isSafeInteger(sequence) || sequence < 0) return body;
+
+  return body.replace(media[0], `#EXT-X-MEDIA-SEQUENCE:${sequence}`);
+}
+
+export function resolveMedia(body: string, base: string): string | undefined {
+  if (
+    !body.startsWith('#EXTM3U') ||
+    !isCleanBackup(body) ||
+    !/^#EXTINF:[\d.]+,/m.test(body) ||
+    body.includes('#EXT-X-GAP') ||
+    body.includes('#EXT-X-STREAM-INF:')
+  ) {
+    return;
+  }
+
+  let segments = 0;
+  let awaitingSegment = false;
+  const output: string[] = [];
+
+  for (const line of body.split(/\r?\n/)) {
+    const trimmed = line.trim();
+
+    if (!trimmed) {
+      output.push(line);
+      continue;
+    }
+
+    if (isAdDaterange(trimmed)) continue;
+
+    if (!trimmed.startsWith('#')) {
+      if (!awaitingSegment) throw new Error('Unexpected segment');
+      awaitingSegment = false;
+      segments++;
+      output.push(resolveTrustedUri(trimmed, base));
+      continue;
+    }
+
+    if (trimmed.startsWith('#EXTINF:')) {
+      if (awaitingSegment || !(parseFloat(trimmed.slice(8)) > 0)) {
+        throw new Error('Invalid segment duration');
+      }
+      awaitingSegment = true;
+    }
+
+    const prefetch = '#EXT-X-TWITCH-PREFETCH:';
+    if (trimmed.startsWith(prefetch)) {
+      output.push(prefetch + resolveTrustedUri(trimmed.slice(prefetch.length).trim(), base));
+      continue;
+    }
+
+    output.push(
+      line.replace(/\bURI="([^"]+)"/g, (_, uri: string) => `URI="${resolveTrustedUri(uri, base)}"`),
+    );
+  }
+
+  if (segments && !awaitingSegment) {
+    return output.join('\n');
+  }
+}
+
+interface ArchiveSegment {
+  lines: string[];
+  uri: string;
+  map?: string;
+  elapsed: number;
+}
+
+// Converts a RECORDING live archive VOD EVENT playlist (index-dvr.m3u8) into a rolling
+// live window of the newest segments with monotonic media sequence numbering.
+export function archiveWindow(
+  body: string,
+  base: string,
+  baseNumber: number | null,
+  nextNumber: number,
+  newestNumber: number | null = null,
+  windowSize = 2,
+): { text: string; base: number; newest: number } | undefined {
+  if (!body.startsWith('#EXTM3U') || body.includes('#EXT-X-STREAM-INF:') || !isCleanBackup(body)) {
+    return;
+  }
+
+  const header: string[] = [];
+  const segments: ArchiveSegment[] = [];
+  let pending: string[] = [];
+  let currentMap: string | undefined;
+  let started = false;
+  let elapsed = 0;
+  let duration = 0;
+
+  for (const raw of body.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line || line === '#EXT-X-ENDLIST') continue;
+
+    if (!line.startsWith('#')) {
+      if (!URL.canParse(line, base)) return;
+      const resolved = new URL(line, base);
+      if (!isMediaHost(resolved)) return;
+
+      segments.push({ lines: pending, uri: resolved.href, map: currentMap, elapsed });
+      elapsed += duration;
+      duration = 0;
+      pending = [];
+      started = true;
+      continue;
+    }
+
+    if (line.startsWith('#EXT-X-MAP:')) {
+      currentMap = line.replace(
+        /\bURI="([^"]+)"/g,
+        (_, uri: string) => `URI="${resolveTrustedUri(uri, base)}"`,
+      );
+      started = true;
+      continue;
+    }
+
+    if (!started && line.startsWith('#EXT-X-TWITCH-ELAPSED-SECS:')) {
+      elapsed = Number(line.slice('#EXT-X-TWITCH-ELAPSED-SECS:'.length)) || 0;
+    }
+
+    if (line.startsWith('#EXTINF:')) {
+      duration = parseFloat(line.slice('#EXTINF:'.length)) || 0;
+    }
+
+    if (ARCHIVE_SEGMENT_TAGS.some((tag) => line.startsWith(tag))) {
+      started = true;
+    }
+
+    (started ? pending : header).push(raw);
+  }
+
+  if (!segments.length) return;
+
+  const last = segments.length - 1;
+  let first = Math.max(0, segments.length - windowSize);
+
+  if (baseNumber !== null && newestNumber !== null) {
+    first = Math.max(0, Math.min(first, newestNumber + 1 - baseNumber));
+  }
+
+  const numbering = baseNumber ?? nextNumber - first;
+  if (!Number.isSafeInteger(numbering + first) || numbering + first < 0) return;
+
+  const output: string[] = [];
+  let wroteSequence = false;
+
+  for (const raw of header) {
+    const line = raw.trim();
+    if (line.startsWith('#EXT-X-PLAYLIST-TYPE:')) continue;
+
+    if (line.startsWith('#EXT-X-MEDIA-SEQUENCE:')) {
+      output.push(`#EXT-X-MEDIA-SEQUENCE:${numbering + first}`);
+      wroteSequence = true;
+    } else if (line.startsWith('#EXT-X-TWITCH-ELAPSED-SECS:')) {
+      output.push(`#EXT-X-TWITCH-ELAPSED-SECS:${segments[first]!.elapsed.toFixed(3)}`);
+    } else {
+      output.push(raw);
+    }
+  }
+
+  if (!wroteSequence) {
+    output.splice(Math.min(1, output.length), 0, `#EXT-X-MEDIA-SEQUENCE:${numbering + first}`);
+  }
+
+  let writtenMap: string | undefined;
+  for (const seg of segments.slice(first)) {
+    if (seg.map && seg.map !== writtenMap) {
+      output.push(seg.map);
+      writtenMap = seg.map;
+    }
+    output.push(...seg.lines, seg.uri);
+  }
+
+  return {
+    text: output.join('\n') + '\n',
+    base: numbering,
+    newest: numbering + last,
+  };
+}
