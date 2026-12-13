@@ -203,7 +203,9 @@ try {
   assert.equal(await popup.getByText('Proxy settings').count(), 0);
   await popup.getByRole('button', { name: 'Preview overlay' }).click();
   await popup.locator('.ta-badge time').waitFor();
-  await popup.locator('.ta-badge').getByText('HD Backup').waitFor();
+  await popup.locator('.ta-badge').getByText('HD').waitFor();
+  assert.equal(await popup.locator('.ta-badge svg').count(), 0);
+  assert.equal(await popup.locator('.ta-badge-pulse').count(), 0);
   await popup.getByRole('button', { name: 'Close preview' }).click();
 
   const toggle = async (id) => {

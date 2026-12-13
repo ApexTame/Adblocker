@@ -40,23 +40,21 @@
   flex: none;
 }
 
-/* Shared "Blocking ads" overlay pill (used inside Twitch player & popup preview) */
+/* Shared "Blocking ads" tooltip (used inside Twitch player & popup preview) */
 .ta-badge {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   width: max-content;
-  padding: 6px 10px 6px 9px;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(5, 5, 7, 0.92);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  box-shadow:
-    0 8px 24px rgba(0, 0, 0, 0.72),
-    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(5, 5, 7, 0.8);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
   font:
-    600 12px/1 -apple-system,
+    600 11px/1.2 -apple-system,
     BlinkMacSystemFont,
     'Segoe UI',
     system-ui,
@@ -66,32 +64,13 @@
   white-space: nowrap;
 }
 
-.ta-badge-pulse {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--ta-accent-soft);
-  box-shadow: 0 0 8px rgba(191, 153, 255, 0.75);
-}
-
-.ta-badge-icon {
-  display: inline-flex;
-  color: var(--ta-accent-soft);
-}
-
 .ta-badge-label {
   color: var(--ta-text);
 }
 
 .ta-badge-tag {
-  padding: 2px 6px;
-  border-radius: 999px;
-  border: 1px solid rgba(191, 153, 255, 0.24);
-  background: rgba(145, 70, 255, 0.16);
-  color: #d6bcff;
-  font-size: 10.5px;
+  color: var(--ta-accent-soft);
   font-weight: 600;
-  letter-spacing: 0.01em;
 }
 
 .ta-badge-tag[hidden] {
@@ -99,31 +78,11 @@
 }
 
 .ta-badge time {
-  padding-left: 8px;
-  border-left: 1px solid rgba(255, 255, 255, 0.14);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 11.5px;
-  font-weight: 600;
+  font-size: 11px;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
-  color: #b7b7c4;
-}
-
-@keyframes ta-pulse {
-  0%,
-  100% {
-    opacity: 1;
-    transform: scale(1);
-  }
-  50% {
-    opacity: 0.45;
-    transform: scale(0.85);
-  }
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .ta-badge-pulse {
-    animation: ta-pulse 2s ease-in-out infinite;
-  }
+  color: var(--ta-muted);
 }
 
 @media (prefers-reduced-transparency: reduce) {

@@ -6,6 +6,7 @@ export interface Activity {
   id: string;
   state: 'blocking' | 'idle';
   source?: BlockSource;
+  quality?: string;
 }
 
 export interface AdBlockedEvent {
@@ -33,6 +34,11 @@ export function isActivity(value: unknown): value is Activity {
   }
   if ('source' in value && value.source !== undefined) {
     if (typeof value.source !== 'string' || !sources.has(value.source)) return false;
+  }
+  if ('quality' in value && value.quality !== undefined) {
+    if (typeof value.quality !== 'string' || !/^[A-Za-z0-9]{1,12}$/.test(value.quality)) {
+      return false;
+    }
   }
   return true;
 }

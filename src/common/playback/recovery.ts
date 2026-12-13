@@ -76,7 +76,7 @@ export function recovery({
     }
   }
 
-  function recordOutput(text: string, source?: BlockSource) {
+  function recordOutput(text: string, source?: BlockSource, quality?: string) {
     const now = Date.now();
     const end = lastSequence(text);
     if (end !== undefined) {
@@ -86,8 +86,13 @@ export function recovery({
     if (source) {
       changed = true;
       active = true;
-      onActivity?.({ id: channel, state: 'blocking', source });
+      onActivity?.({ id: channel, state: 'blocking', source, ...(quality ? { quality } : {}) });
     }
+  }
+
+  function qualityTag(variant?: Variant): string {
+    if (!variant?.height) return 'HD';
+    return variant.height >= 720 ? 'HD' : `${variant.height}p`;
   }
 
   return async (body: string, playlistUrl: string, signal?: AbortSignal | null) => {
@@ -143,7 +148,7 @@ export function recovery({
       signal?.throwIfAborted();
       if (text && current === generation) {
         archiveState = undefined;
-        recordOutput(text, 'backup');
+        recordOutput(text, 'backup', qualityTag(activeBackup));
         return text;
       }
       if (current === generation) activeBackup = undefined;
@@ -166,7 +171,7 @@ export function recovery({
           if (acceptable) {
             activeBackup = found.variant;
             archiveState = undefined;
-            recordOutput(aligned, 'backup');
+            recordOutput(aligned, 'backup', qualityTag(found.variant));
             return aligned;
           }
         }
@@ -188,7 +193,7 @@ export function recovery({
         );
         if (windowed) {
           archiveState = { base: windowed.base, newest: windowed.newest };
-          recordOutput(windowed.text, 'archive');
+          recordOutput(windowed.text, 'archive', 'Archive');
           return windowed.text;
         }
       }

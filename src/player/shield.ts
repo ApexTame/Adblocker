@@ -20,7 +20,9 @@ function mainPlayer() {
 }
 
 export function shieldAdBreaks() {
-  let activity: { id: string; start: number; expires: number; source?: BlockSource } | undefined;
+  let activity:
+    | { id: string; start: number; expires: number; source?: BlockSource; quality?: string }
+    | undefined;
   let overlay: ReturnType<typeof mountOverlay> | undefined;
   let timer: number | undefined;
 
@@ -45,12 +47,12 @@ export function shieldAdBreaks() {
       overlay?.remove();
       overlay = player ? mountOverlay(player) : undefined;
     }
-    overlay?.update(activity.start, activity.source);
+    overlay?.update(activity.start, activity.source, activity.quality);
     timer = window.setTimeout(update, 500);
   }
 
   window.addEventListener('pagehide', clear);
-  return ({ id, state, source }: Activity) => {
+  return ({ id, state, source, quality }: Activity) => {
     if (id !== channelFromUrl(location.href)) return;
     if (state === 'idle') return clear();
     if (
@@ -65,6 +67,7 @@ export function shieldAdBreaks() {
       start: activity?.id === id ? activity.start : now,
       expires: now + 12000,
       source: source ?? activity?.source,
+      quality: quality ?? activity?.quality,
     };
     update();
   };

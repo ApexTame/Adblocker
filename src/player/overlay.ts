@@ -4,10 +4,9 @@ import { formatTime } from '../common/format.ts';
 declare const OVERLAY_HTML: string;
 declare const OVERLAY_CSS: string;
 
-const sourceLabels: Partial<Record<BlockSource, string>> = {
-  backup: 'HD Backup',
+const fallbackLabels: Partial<Record<BlockSource, string>> = {
+  backup: 'HD',
   archive: 'Archive',
-  blank: 'Clean',
 };
 
 let styles: CSSStyleSheet | undefined;
@@ -30,11 +29,11 @@ export function mountOverlay(player: HTMLElement) {
 
   return {
     attached: (target?: HTMLElement) => target === player && host.parentElement === player,
-    update(start: number, source?: BlockSource) {
+    update(start: number, source?: BlockSource, quality?: string) {
       const elapsed = formatTime(Math.floor((performance.now() - start) / 1000));
       if (time && time.textContent !== elapsed) time.textContent = elapsed;
       if (sourceEl) {
-        const label = source ? (sourceLabels[source] ?? '') : '';
+        const label = quality ?? (source ? (fallbackLabels[source] ?? '') : '');
         if (sourceEl.textContent !== label) sourceEl.textContent = label;
         sourceEl.hidden = !label;
       }

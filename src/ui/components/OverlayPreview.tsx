@@ -19,7 +19,7 @@ export function OverlayPreview() {
     <SectionCard label="Overlay preview" heading="Player overlay preview">
       <div className="ta-preview-stage">
         <div className="ta-preview-top">
-          <BlockingBadge seconds={seconds} sourceLabel="HD Backup" />
+          <BlockingBadge seconds={seconds} sourceLabel="HD" />
         </div>
         <div className="ta-preview-chrome" aria-hidden="true">
           <span className="ta-preview-live">
