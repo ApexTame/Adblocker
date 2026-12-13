@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" fill="none">
+  <defs>
+    <linearGradient id="coat" x1="29" y1="8" x2="83" y2="117" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#ccacff"/><stop offset=".43" stop-color="#a26bff"/><stop offset="1" stop-color="#7137ef"/>
+    </linearGradient>
+    <linearGradient id="visor" x1="64" y1="40" x2="64" y2="96" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#2c1b54"/><stop offset="1" stop-color="#140c2b"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#coat)" d="M6 15Q6 4 16 9L42 23Q64 17 86 23L112 9Q122 4 122 15L120 57Q118 98 70 121Q64 124 58 121Q10 98 8 57Z"/>
+  <path fill="#e0caff" d="M16 21L33 30 17 37ZM112 21L95 30 111 37Z"/>
+  <path fill="#5124c2" d="M11 73Q24 91 53 98L64 116 75 98Q104 91 117 73Q109 103 70 121Q64 124 58 121Q19 103 11 73Z"/>
+  <path fill="url(#visor)" d="M17 53Q17 42 29 41L54 44Q64 46 74 44L99 41Q111 42 111 53L109 66Q106 87 85 90L75 89 64 99 53 89 43 90Q22 87 19 66Z"/>
+  <path fill="white" d="M33 56Q31 51 37 54L56 64Q57 77 44 76Q32 75 33 56Z"/>
+  <path fill="#66ffda" d="M95 56Q97 51 91 54L72 64Q71 77 84 76Q96 75 95 56Z"/>
+</svg>

@@ -1,0 +1,25 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { formatBadgeCount, formatStatCount, formatTime } from '../src/common/format.ts';
+
+test('formatBadgeCount formats toolbar counts compactly', () => {
+  assert.equal(formatBadgeCount(0), '');
+  assert.equal(formatBadgeCount(-5), '');
+  assert.equal(formatBadgeCount(1), '1');
+  assert.equal(formatBadgeCount(42), '42');
+  assert.equal(formatBadgeCount(999), '999');
+  assert.equal(formatBadgeCount(1000), '1k');
+  assert.equal(formatBadgeCount(1250), '1.2k');
+  assert.equal(formatBadgeCount(12_400), '12k');
+  assert.equal(formatBadgeCount(150_000), '99k+');
+});
+
+test('formatStatCount and formatTime stay clean across edge values', () => {
+  assert.equal(formatStatCount(0), '0');
+  assert.equal(formatStatCount(1234), '1,234');
+  assert.equal(formatStatCount(12_500), '12.5k');
+  assert.equal(formatStatCount(2_000_000), '2M');
+  assert.equal(formatTime(0), '0:00');
+  assert.equal(formatTime(65), '1:05');
+  assert.equal(formatTime(-3), '0:00');
+});

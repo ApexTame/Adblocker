@@ -1,0 +1,135 @@
+.ta-ui {
+  --ta-bg: #050506;
+  --ta-surface: #0b0b0e;
+  --ta-surface-2: #111115;
+  --ta-hover: #17171d;
+  --ta-border: #1e1e26;
+  --ta-border-strong: #2c2c38;
+  --ta-text: #f4f4f6;
+  --ta-muted: #8e8e9a;
+  --ta-dim: #62626e;
+  --ta-accent: #9146ff;
+  --ta-accent-hover: #7c35e8;
+  --ta-accent-soft: #bf99ff;
+  --ta-accent-tint: rgba(145, 70, 255, 0.16);
+  --ta-success: #22c55e;
+  --ta-success-tint: rgba(34, 197, 94, 0.14);
+  --ta-warn: #f59e0b;
+  --ta-warn-tint: rgba(245, 158, 11, 0.14);
+  --ta-danger: #ef4444;
+  --ta-danger-tint: rgba(239, 68, 68, 0.14);
+  color-scheme: dark;
+  font:
+    13px/1.4 -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    system-ui,
+    sans-serif;
+  color: var(--ta-text);
+  -webkit-font-smoothing: antialiased;
+}
+
+.ta-ui *,
+.ta-ui *::before,
+.ta-ui *::after {
+  box-sizing: border-box;
+}
+
+.ta-ui svg {
+  display: block;
+  flex: none;
+}
+
+/* Shared "Blocking ads" overlay pill (used inside Twitch player & popup preview) */
+.ta-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  width: max-content;
+  padding: 6px 10px 6px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(5, 5, 7, 0.92);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow:
+    0 8px 24px rgba(0, 0, 0, 0.72),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  font:
+    600 12px/1 -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    system-ui,
+    sans-serif;
+  letter-spacing: -0.01em;
+  color: var(--ta-text);
+  white-space: nowrap;
+}
+
+.ta-badge-pulse {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ta-accent-soft);
+  box-shadow: 0 0 8px rgba(191, 153, 255, 0.75);
+}
+
+.ta-badge-icon {
+  display: inline-flex;
+  color: var(--ta-accent-soft);
+}
+
+.ta-badge-label {
+  color: var(--ta-text);
+}
+
+.ta-badge-tag {
+  padding: 2px 6px;
+  border-radius: 999px;
+  border: 1px solid rgba(191, 153, 255, 0.24);
+  background: rgba(145, 70, 255, 0.16);
+  color: #d6bcff;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.ta-badge-tag[hidden] {
+  display: none;
+}
+
+.ta-badge time {
+  padding-left: 8px;
+  border-left: 1px solid rgba(255, 255, 255, 0.14);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: #b7b7c4;
+}
+
+@keyframes ta-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.85);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ta-badge-pulse {
+    animation: ta-pulse 2s ease-in-out infinite;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .ta-badge {
+    background: #050506;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}

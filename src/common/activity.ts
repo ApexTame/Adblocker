@@ -1,0 +1,47 @@
+export type BlockSource = 'backup' | 'archive' | 'blank' | 'csai';
+
+export type ProtectionState = 'off' | 'ready' | 'blocking' | 'whitelisted';
+
+export interface Activity {
+  id: string;
+  state: 'blocking' | 'idle';
+  source?: BlockSource;
+}
+
+export interface AdBlockedEvent {
+  kind: 'csai';
+}
+
+export interface TabStatus {
+  state: ProtectionState;
+  source?: BlockSource;
+  adPlaying: boolean;
+  blocked: number;
+  backups: number;
+  totalBlocked: number;
+}
+
+const sources = new Set<string>(['backup', 'archive', 'blank', 'csai']);
+
+export function isActivity(value: unknown): value is Activity {
+  if (typeof value !== 'object' || value === null) return false;
+  if (!('id' in value) || typeof value.id !== 'string' || !/^\w{1,25}$/.test(value.id)) {
+    return false;
+  }
+  if (!('state' in value) || (value.state !== 'blocking' && value.state !== 'idle')) {
+    return false;
+  }
+  if ('source' in value && value.source !== undefined) {
+    if (typeof value.source !== 'string' || !sources.has(value.source)) return false;
+  }
+  return true;
+}
+
+export function isAdBlockedEvent(value: unknown): value is AdBlockedEvent {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'kind' in value &&
+    (value as { kind: unknown }).kind === 'csai'
+  );
+}

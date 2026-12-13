@@ -1,0 +1,291 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import type { Activity } from '../src/common/activity.ts';
+import { isCsaiOrVodAdUrl, rewritePageTokenRequest } from '../src/common/playback/gql.ts';
+import {
+  archiveWindow,
+  detectAds,
+  hasAds,
+  playlistKey,
+  streamFromUrl,
+} from '../src/common/playback/hls.ts';
+import { filterPlaylists } from '../src/common/playback/playback.ts';
+
+const origin = 'https://usher.ttvnw.net/api/v2/channel/hls/';
+const cdn = 'https://test.playlist.ttvnw.net/v1/playlist/';
+const master = origin + 'demo.m3u8?token=private&sig=private&parent_domains=twitch.tv';
+const media = cdn + 'native.m3u8';
+const playlist = (name: string) =>
+  '#EXTM3U\n#EXT-X-STREAM-INF:RESOLUTION=1920x1080,CODECS="avc1.4d40",FRAME-RATE=60\n' +
+  cdn +
+  name +
+  '.m3u8';
+const windowAt = (n: number, title = 'live', live?: number) =>
+  '#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:' +
+  n +
+  (live !== undefined ? '\n#EXT-X-TWITCH-LIVE-SEQUENCE:' + live : '') +
+  '\n#EXTINF:2,' +
+  title +
+  '\nhttps://test.ttvnw.net/' +
+  n +
+  '.ts';
+const ad = (n: number) => windowAt(n, 'Amazon|ad-' + n);
+
+function fixture() {
+  const events: Activity[] = [];
+  const calls: string[] = [];
+  let backups = 0;
+  const state = {
+    native: windowAt(10),
+    backupBody: (name: string) => windowAt(name === 'backup1' ? 11 : 12),
+    archiveAvailable: false,
+    archiveBody: [
+      '#EXTM3U',
+      '#EXT-X-VERSION:3',
+      '#EXT-X-PLAYLIST-TYPE:EVENT',
+      '#EXT-X-MEDIA-SEQUENCE:0',
+      '#EXT-X-TWITCH-ELAPSED-SECS:0.000',
+      '#EXTINF:10.000,',
+      '0.ts',
+      '#EXTINF:10.000,',
+      '1.ts',
+      '#EXTINF:10.000,',
+      '2.ts',
+    ].join('\n'),
+    whitelisted: false,
+  };
+
+  const fetch = filterPlaylists(
+    async (input, init) => {
+      const url = new URL(String(input));
+      calls.push(url.href);
+      if (url.hostname === 'gql.twitch.tv') {
+        const body = JSON.parse(String(init?.body ?? '{}'));
+        if (typeof body.query === 'string' && body.query.includes('videos(')) {
+          return Response.json({
+            data: {
+              user: {
+                videos: {
+                  edges: state.archiveAvailable
+                    ? [{ node: { id: '999', status: 'RECORDING' } }]
+                    : [],
+                },
+              },
+            },
+          });
+        }
+        if (body.variables?.isVod) {
+          return Response.json({
+            data: { videoPlaybackAccessToken: { value: 'vodtok', signature: 'vodsig' } },
+          });
+        }
+        return Response.json({
+          data: {
+            streamPlaybackAccessToken: {
+              value: JSON.stringify({ player_type: body.variables?.playerType }),
+              signature: 'sig-' + body.variables?.playerType + '-' + body.variables?.platform,
+            },
+          },
+        });
+      }
+      if (url.hostname === 'usher.ttvnw.net') {
+        if (url.pathname.startsWith('/vod/')) {
+          return new Response(playlist('archive'));
+        }
+        const sig = url.searchParams.get('sig') ?? '';
+        if (sig.startsWith('sig-')) {
+          return new Response(playlist('backup' + ++backups));
+        }
+        return new Response(playlist('native'));
+      }
+      if (url.href.startsWith(media)) return new Response(state.native);
+      if (url.href.startsWith(cdn + 'archive')) return new Response(state.archiveBody);
+      if (url.href.startsWith(cdn + 'backup')) {
+        return new Response(state.backupBody(url.pathname.split('/').at(-1)!.split('.')[0]!));
+      }
+      return new Response('not found', { status: 404 });
+    },
+    {
+      isWhitelisted: () => state.whitelisted,
+      getGqlHeaders: () => ({ Authorization: 'OAuth test-token' }),
+      candidates: [
+        { id: 'site@android', playerType: 'site', platform: 'android', hd: true },
+        { id: 'embed@web', playerType: 'embed', platform: 'web', hd: true },
+      ],
+      onActivity: (event) => events.push(event),
+    },
+  );
+
+  return { fetch, state, events, calls, poll: async () => (await fetch(media)).text() };
+}
+
+test('three ads, a clean gap, and a dirty backup all stay clean and return to idle', async (t) => {
+  const now = t.mock.method(Date, 'now', () => 10000);
+  const { fetch, state, events, poll } = fixture();
+  await fetch(master);
+  assert.equal(await poll(), windowAt(10));
+
+  state.native = ad(11);
+  assert.equal(await poll(), windowAt(11));
+  assert.equal(events.at(-1)?.state, 'blocking');
+  assert.equal(events.at(-1)?.source, 'backup');
+
+  // Short clean gap between commercials keeps protection active.
+  now.mock.mockImplementation(() => 12000);
+  state.native = windowAt(12);
+  assert.equal(await poll(), windowAt(12));
+  assert.equal(events.at(-1)?.state, 'blocking');
+
+  // Next ad contaminates backup1 -> seamlessly rotates to backup2.
+  state.native = ad(13);
+  state.backupBody = (name) => (name === 'backup1' ? ad(13) : windowAt(13));
+  assert.equal(await poll(), windowAt(13));
+
+  // Third consecutive ad stays clean on backup2.
+  state.native = ad(14);
+  state.backupBody = () => windowAt(14);
+  assert.equal(await poll(), windowAt(14));
+
+  // Three clean native polls over >= 6s restore idle state.
+  for (let n = 15; n <= 17; n++) {
+    now.mock.mockImplementation(() => 12000 + (n - 14) * 2500);
+    state.native = windowAt(n);
+    assert.equal(await poll(), state.native);
+  }
+  assert.equal(events.at(-1)?.state, 'idle');
+});
+
+test('falls back to live recording archive when every live backup has ads', async () => {
+  const { fetch, state, events, poll } = fixture();
+  state.archiveAvailable = true;
+  await fetch(master);
+  await poll();
+  state.native = ad(11);
+  state.backupBody = () => ad(11);
+  const result = await poll();
+  assert.ok(!hasAds(result));
+  assert.ok(result.includes('https://test.playlist.ttvnw.net/v1/playlist/1.ts'));
+  assert.ok(result.includes('https://test.playlist.ttvnw.net/v1/playlist/2.ts'));
+  assert.ok(!result.includes('#EXT-X-PLAYLIST-TYPE:EVENT'));
+  assert.equal(events.at(-1)?.source, 'archive');
+});
+
+test('falls back to blank segments when no backup or archive is clean', async () => {
+  const { fetch, state, events, poll } = fixture();
+  await fetch(master);
+  await poll();
+  state.native = ad(11);
+  state.backupBody = () => ad(11);
+  const result = await poll();
+  assert.ok(result.includes('https://test.ttvnw.net/11.ts'));
+  assert.equal(events.at(-1)?.source, 'blank');
+  const segmentRes = await fetch('https://test.ttvnw.net/11.ts');
+  assert.equal(segmentRes.status, 200);
+  assert.equal(segmentRes.headers.get('content-type'), 'video/mp4');
+  assert.ok((await segmentRes.arrayBuffer()).byteLength > 100);
+});
+
+test('whitelisted channels, VODs, and unrelated origins stay untouched', async () => {
+  const { fetch, state, poll } = fixture();
+  state.whitelisted = true;
+  state.native = ad(5);
+  await fetch(master);
+  assert.equal(await poll(), ad(5));
+  assert.equal(streamFromUrl(new URL('https://usher.ttvnw.net/vod/1234.m3u8')), undefined);
+  assert.equal(streamFromUrl(new URL('https://example.com/channel/hls/demo.m3u8')), undefined);
+});
+
+test('rewrites live page PlaybackAccessToken to embed without device id, skipping whitelisted and PbP', () => {
+  const make = (vars: object) =>
+    JSON.stringify({ operationName: 'PlaybackAccessToken', variables: vars });
+  const live = rewritePageTokenRequest(
+    make({ isLive: true, isVod: false, login: 'demo', playerType: 'site' }),
+    (ch) => ch === 'allowed',
+  );
+  assert.ok(live?.stripDeviceId);
+  assert.equal(JSON.parse(live.body).variables.playerType, 'embed');
+
+  assert.equal(
+    rewritePageTokenRequest(
+      make({ isLive: true, isVod: false, login: 'allowed', playerType: 'site' }),
+      (ch) => ch === 'allowed',
+    ),
+    undefined,
+  );
+  assert.equal(
+    rewritePageTokenRequest(
+      make({ isLive: true, isVod: false, login: 'demo', playerType: 'picture-by-picture' }),
+      () => false,
+    ),
+    undefined,
+  );
+  assert.equal(
+    rewritePageTokenRequest(
+      make({ isLive: false, isVod: true, login: '', playerType: 'site' }),
+      () => false,
+    ),
+    undefined,
+  );
+});
+
+test('blocks edge.ads.twitch.tv everywhere and amazon-adsystem.com on VOD pages', () => {
+  assert.equal(isCsaiOrVodAdUrl('https://edge.ads.twitch.tv/v1/ad', '/demo'), true);
+  assert.equal(isCsaiOrVodAdUrl('https://aax.amazon-adsystem.com/e/dtb/bid', '/demo'), false);
+  assert.equal(
+    isCsaiOrVodAdUrl('https://aax.amazon-adsystem.com/e/dtb/bid', '/videos/12345'),
+    true,
+  );
+  assert.equal(isCsaiOrVodAdUrl('https://gql.twitch.tv/gql', '/videos/12345'), false);
+});
+
+test('archiveWindow turns a recording EVENT playlist into a rolling live window', () => {
+  const dvr = [
+    '#EXTM3U',
+    '#EXT-X-VERSION:6',
+    '#EXT-X-PLAYLIST-TYPE:EVENT',
+    '#EXT-X-MEDIA-SEQUENCE:0',
+    '#EXT-X-TWITCH-ELAPSED-SECS:0.000',
+    '#EXT-X-MAP:URI="init-0.mp4"',
+    '#EXTINF:10.000,',
+    '0.mp4',
+    '#EXTINF:10.000,',
+    '1.mp4',
+    '#EXTINF:10.000,',
+    '2.mp4',
+    '#EXT-X-ENDLIST',
+  ].join('\n');
+  const first = archiveWindow(dvr, 'https://vod.cloudfront.net/abc/index-dvr.m3u8', null, 50);
+  assert.ok(first);
+  assert.match(first.text, /#EXT-X-MEDIA-SEQUENCE:50/);
+  assert.match(first.text, /#EXT-X-TWITCH-ELAPSED-SECS:10\.000/);
+  assert.match(first.text, /URI="https:\/\/vod\.cloudfront\.net\/abc\/init-0\.mp4"/);
+  assert.ok(first.text.includes('https://vod.cloudfront.net/abc/1.mp4'));
+  assert.ok(first.text.includes('https://vod.cloudfront.net/abc/2.mp4'));
+  assert.ok(!first.text.includes('/0.mp4'));
+  assert.ok(!first.text.includes('#EXT-X-ENDLIST'));
+  assert.ok(!first.text.includes('#EXT-X-PLAYLIST-TYPE'));
+});
+
+test('poll query parameters match their rendition and ad detection classifies SSAI vs marked live', () => {
+  assert.equal(playlistKey(new URL(media + '?_HLS_msn=22')), playlistKey(new URL(media)));
+  assert.notEqual(playlistKey(new URL(media)), playlistKey(new URL(cdn + 'other.m3u8')));
+
+  assert.equal(
+    detectAds(
+      '#EXT-X-DATERANGE:ID="stitched-ad-1",CLASS="twitch-stitched-ad"\n#EXTINF:2,live\nhttps://a.ttvnw.net/1.ts',
+    ).kind,
+    'marked_live',
+  );
+  assert.equal(
+    detectAds(
+      '#EXT-X-DATERANGE:ID="stitched-ad-1",CLASS="twitch-stitched-ad"\n#EXTINF:2,Amazon|2\nhttps://a.ttvnw.net/1.ts',
+    ).kind,
+    'ssai',
+  );
+  assert.equal(
+    detectAds(
+      '#EXT-X-DATERANGE:CLASS="twitch-session"\n#EXTINF:2,live\nhttps://t.ttvnw.net/adsfan.ts',
+    ).kind,
+    'none',
+  );
+});
