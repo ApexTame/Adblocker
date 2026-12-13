@@ -119,27 +119,30 @@ export function headersWithoutDeviceId(input: RequestInfo | URL, init?: RequestI
   return headers;
 }
 
-function rewriteTokenOperation(op: unknown, isWhitelisted: (channel: string) => boolean): boolean {
-  if (!op || typeof op !== 'object') return false;
+function rewriteTokenOperation(
+  op: unknown,
+  isWhitelisted: (channel: string) => boolean,
+): string | undefined {
+  if (!op || typeof op !== 'object') return;
 
   const entry = op as { operationName?: unknown; variables?: Record<string, unknown> };
   const operationName = String(entry.operationName ?? '');
   const vars = entry.variables;
 
-  if (!operationName.startsWith('PlaybackAccessToken') || !vars) return false;
-  if (vars.isLive !== true || vars.isVod === true) return false;
+  if (!operationName.startsWith('PlaybackAccessToken') || !vars) return;
+  if (vars.isLive !== true || vars.isVod === true) return;
 
   const login = typeof vars.login === 'string' ? vars.login.toLowerCase() : '';
-  if (!login || isWhitelisted(login)) return false;
+  if (!login || isWhitelisted(login)) return;
 
   const playerType = typeof vars.playerType === 'string' ? vars.playerType : '';
-  if (!playerType || playerType === 'picture-by-picture') return false;
+  if (!playerType || playerType === 'picture-by-picture') return;
 
   if (playerType !== 'embed') {
     vars.playerType = 'embed';
   }
 
-  return true;
+  return login;
 }
 
 // Rewrites the page's live PlaybackAccessToken GQL call to playerType="embed" without
@@ -147,7 +150,7 @@ function rewriteTokenOperation(op: unknown, isWhitelisted: (channel: string) => 
 export function rewritePageTokenRequest(
   body: string,
   isWhitelisted: (channel: string) => boolean,
-): { body: string; stripDeviceId: boolean } | undefined {
+): { body: string; stripDeviceId: boolean; channels: string[] } | undefined {
   if (!body.includes('PlaybackAccessToken')) return;
 
   let parsed: unknown;
@@ -158,16 +161,15 @@ export function rewritePageTokenRequest(
   }
 
   const operations = Array.isArray(parsed) ? parsed : [parsed];
-  let changed = false;
+  const channels: string[] = [];
 
   for (const op of operations) {
-    if (rewriteTokenOperation(op, isWhitelisted)) {
-      changed = true;
-    }
+    const channel = rewriteTokenOperation(op, isWhitelisted);
+    if (channel) channels.push(channel);
   }
 
-  if (!changed) return;
-  return { body: JSON.stringify(parsed), stripDeviceId: true };
+  if (!channels.length) return;
+  return { body: JSON.stringify(parsed), stripDeviceId: true, channels };
 }
 
 export function buildUsherUrl(channel: string, access: AccessToken, original?: string): string {

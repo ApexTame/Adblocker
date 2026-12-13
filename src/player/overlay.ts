@@ -7,6 +7,7 @@ declare const OVERLAY_CSS: string;
 const fallbackLabels: Partial<Record<BlockSource, string>> = {
   backup: 'HD',
   archive: 'Archive',
+  embed: 'HD',
 };
 
 let styles: CSSStyleSheet | undefined;

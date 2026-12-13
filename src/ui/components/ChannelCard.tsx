@@ -9,6 +9,7 @@ const sourceLabels: Record<BlockSource, string> = {
   archive: 'Archive HD',
   blank: 'Blocking ad',
   csai: 'Blocking ad',
+  embed: 'Ad prevented',
 };
 
 interface ChannelCardProps {

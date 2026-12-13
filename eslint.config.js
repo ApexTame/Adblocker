@@ -40,6 +40,8 @@ export default defineConfig(
         history: 'readonly',
         getComputedStyle: 'readonly',
         XMLHttpRequest: 'readonly',
+        WebSocket: 'readonly',
+        MessageEvent: 'readonly',
       },
     },
   },

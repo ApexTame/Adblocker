@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Activity } from '../src/common/activity.ts';
+import { isHermesHost, parseCommercialEvent } from '../src/common/playback/commercial.ts';
 import { isCsaiOrVodAdUrl, rewritePageTokenRequest } from '../src/common/playback/gql.ts';
 import {
   archiveWindow,
@@ -434,4 +435,33 @@ test('non-stitched active ad markers over live video strip cleanly and emit HD b
     await poll();
   }
   assert.equal(events.at(-1)?.state, 'idle');
+});
+
+test('parseCommercialEvent extracts Hermes/PubSub ad break durations and ignores unrelated messages', () => {
+  assert.equal(isHermesHost('wss://hermes.twitch.tv/v1?clientId=abc'), true);
+  assert.equal(isHermesHost('wss://irc-ws.chat.twitch.tv/'), false);
+
+  const hermes = JSON.stringify({
+    type: 'notification',
+    notification: {
+      subscription: { id: 'sub-1' },
+      type: 'pubsub',
+      pubsub: JSON.stringify({ type: 'commercial', length: 180, scheduled: true }),
+    },
+  });
+  assert.deepEqual(parseCommercialEvent(hermes), { durationSec: 180, subscriptionId: 'sub-1' });
+
+  const clamped = JSON.stringify({ type: 'commercial', length: 999 });
+  assert.deepEqual(parseCommercialEvent(clamped), { durationSec: 300 });
+
+  assert.equal(
+    parseCommercialEvent(
+      JSON.stringify({
+        type: 'notification',
+        notification: { pubsub: '{"type":"viewcount","viewers":100}' },
+      }),
+    ),
+    undefined,
+  );
+  assert.equal(parseCommercialEvent('not-json'), undefined);
 });

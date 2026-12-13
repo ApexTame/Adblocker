@@ -1,4 +1,5 @@
 import { isActivity, isAdBlockedEvent, type Activity } from '../common/activity.ts';
+import { isHermesHost, parseCommercialEvent } from '../common/playback/commercial.ts';
 import {
   extractGqlHeaders,
   GQL_URL,
@@ -8,6 +9,7 @@ import {
   type GqlHeaders,
 } from '../common/playback/gql.ts';
 import { filterPlaylists, type Catalog } from '../common/playback/playback.ts';
+import { channelFromUrl } from '../common/settings.ts';
 import { startGapJumper } from '../player/continuity.ts';
 import { shieldAdBreaks } from '../player/shield.ts';
 
@@ -16,13 +18,49 @@ declare const WORKER_SOURCE: string;
 const catalog: Catalog = new Map();
 const capturedHeaders: GqlHeaders = {};
 const workers = new Set<Worker>();
+const rewrittenChannels = new Set<string>();
 const shield = shieldAdBreaks();
 
 let whitelist = new Set<string>();
+let activeCommercial: { channel: string; heartbeat: number; endTimer: number } | undefined;
 
 startGapJumper();
 
+function clearCommercial(emitIdle = false): void {
+  if (!activeCommercial) return;
+  const { channel, heartbeat, endTimer } = activeCommercial;
+  window.clearInterval(heartbeat);
+  window.clearTimeout(endTimer);
+  activeCommercial = undefined;
+  if (emitIdle) reportActivity({ id: channel, state: 'idle' });
+}
+
+function startCommercial(channel: string, durationSec: number): void {
+  clearCommercial(false);
+  const pulse = () => {
+    if (channelFromUrl(location.href) !== channel || whitelist.has(channel)) {
+      clearCommercial(true);
+      return;
+    }
+    reportActivity({ id: channel, state: 'blocking', source: 'embed', quality: 'HD' });
+  };
+  pulse();
+  const heartbeat = window.setInterval(pulse, 8000);
+  const endTimer = window.setTimeout(() => clearCommercial(true), durationSec * 1000);
+  activeCommercial = { channel, heartbeat, endTimer };
+}
+
+window.addEventListener('pagehide', () => clearCommercial(false));
+window.addEventListener('popstate', () => {
+  if (activeCommercial && channelFromUrl(location.href) !== activeCommercial.channel) {
+    clearCommercial(true);
+  }
+});
+
 function reportActivity(activity: Activity): void {
+  if (activity.source && activity.source !== 'embed') {
+    clearCommercial(false);
+  }
   shield.report(activity);
   window.postMessage({ twitchAdblockerActivity: activity }, location.origin);
 }
@@ -99,6 +137,9 @@ window.addEventListener('message', (event) => {
     whitelist = new Set(
       incoming.whitelist.filter((item: unknown): item is string => typeof item === 'string'),
     );
+    if (activeCommercial && whitelist.has(activeCommercial.channel)) {
+      clearCommercial(true);
+    }
     broadcastState();
   }
 });
@@ -145,6 +186,13 @@ async function handleGqlFetch(
 
   const rewritten = rewritePageTokenRequest(text, (channel) => whitelist.has(channel));
   if (!rewritten) return nativeFetch(input, init);
+
+  for (const channel of rewritten.channels) {
+    rewrittenChannels.add(channel);
+    if (rewrittenChannels.size > 32) {
+      rewrittenChannels.delete(rewrittenChannels.values().next().value!);
+    }
+  }
 
   const headers = headersWithoutDeviceId(input, init);
   if (input instanceof Request) {
@@ -319,5 +367,23 @@ window.Worker = new Proxy(window.Worker, {
     } finally {
       nativeRevokeUrl(patchedUrl);
     }
+  },
+});
+
+// Passively observe Twitch Hermes commercial notifications so ad breaks prevented
+// upfront by the embed token rewrite still surface in the badge and player notice.
+window.WebSocket = new Proxy(window.WebSocket, {
+  construct(WebSocketCtor, args, target) {
+    const ws: WebSocket = Reflect.construct(WebSocketCtor, args, target);
+    if (isHermesHost(String(args[0]))) {
+      ws.addEventListener('message', (event) => {
+        const commercial = parseCommercialEvent(event.data);
+        if (!commercial) return;
+        const channel = channelFromUrl(location.href);
+        if (!channel || whitelist.has(channel) || !rewrittenChannels.has(channel)) return;
+        startCommercial(channel, commercial.durationSec);
+      });
+    }
+    return ws;
   },
 });

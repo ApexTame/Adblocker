@@ -309,6 +309,44 @@ try {
   assert.equal(await fromWorker(false), clean);
   await badge.waitFor();
 
+  // Hermes WebSocket commercial break surfaces badge + player notice even when embed playlist has zero ads.
+  await page.reload();
+  await page.evaluate(async () => {
+    await fetch('https://gql.twitch.tv/gql', {
+      method: 'POST',
+      headers: { 'Client-ID': 'kimne78kx3ncx6brgo4mv6wki5h1ko', 'X-Device-Id': 'dev-1' },
+      body: JSON.stringify({
+        operationName: 'PlaybackAccessToken',
+        variables: { isLive: true, isVod: false, login: 'demo', playerType: 'site' },
+      }),
+    });
+    const ws = new WebSocket('wss://hermes.twitch.tv/v1?clientId=test');
+    ws.dispatchEvent(
+      new MessageEvent('message', {
+        data: JSON.stringify({
+          type: 'notification',
+          notification: {
+            type: 'pubsub',
+            pubsub: JSON.stringify({ type: 'commercial', length: 180, scheduled: true }),
+          },
+        }),
+      }),
+    );
+    ws.close();
+  });
+  await badge.getByText('Blocking ads').waitFor();
+  await badge.getByText('HD').waitFor();
+  let hermesBadge = '';
+  for (let i = 0; i < 20; i++) {
+    hermesBadge = await worker.evaluate(
+      (tabId) => chrome.action.getBadgeText({ tabId }),
+      twitchTabId,
+    );
+    if (hermesBadge === '1') break;
+    await delay(100);
+  }
+  assert.equal(hermesBadge, '1');
+
   // Disabling Video ads + Display ads removes scripts & DNR rules cleanly.
   await toggle('indicator');
   await toggle('display');

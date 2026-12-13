@@ -1,4 +1,4 @@
-export type BlockSource = 'backup' | 'archive' | 'blank' | 'csai';
+export type BlockSource = 'backup' | 'archive' | 'blank' | 'csai' | 'embed';
 
 export type ProtectionState = 'off' | 'ready' | 'blocking' | 'whitelisted';
 
@@ -24,7 +24,7 @@ export interface TabStatus {
   displayName?: string | undefined;
 }
 
-const sources = new Set<string>(['backup', 'archive', 'blank', 'csai']);
+const sources = new Set<string>(['backup', 'archive', 'blank', 'csai', 'embed']);
 
 export function isActivity(value: unknown): value is Activity {
   if (typeof value !== 'object' || value === null) return false;
