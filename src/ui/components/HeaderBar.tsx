@@ -3,7 +3,7 @@ import type { TabStatus } from '../../common/activity.ts';
 interface HeaderBarProps {
   active: boolean;
   video: boolean;
-  status?: TabStatus;
+  status?: TabStatus | undefined;
 }
 
 export function HeaderBar({ active, video, status }: HeaderBarProps) {

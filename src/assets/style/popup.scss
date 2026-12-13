@@ -51,7 +51,6 @@ button {
   padding: 14px 14px 12px;
 }
 
-// Header
 .ta-header {
   display: flex;
   align-items: center;
@@ -139,7 +138,6 @@ button {
   }
 }
 
-// Section & Card
 .ta-section {
   display: grid;
   gap: 6px;
@@ -165,7 +163,6 @@ button {
   }
 }
 
-// Channel & Stats
 .ta-channel {
   &-body {
     display: grid;
@@ -283,7 +280,6 @@ button {
   }
 }
 
-// Card Action Buttons
 .ta-card-action {
   width: 100%;
   padding: 10px 13px;
@@ -316,7 +312,6 @@ button {
   }
 }
 
-// Setting Rows & Switches
 .ta-row {
   display: flex;
   align-items: center;
@@ -415,7 +410,6 @@ button {
   }
 }
 
-// Interactive Overlay Preview Stage
 .ta-preview {
   &-stage {
     display: flex;
@@ -476,7 +470,6 @@ button {
   }
 }
 
-// Alerts & Reload Notice
 .ta-error {
   padding: 9px 11px;
   border-radius: 9px;
@@ -514,7 +507,6 @@ button {
   }
 }
 
-// Footer
 .ta-footer {
   display: flex;
   align-items: center;

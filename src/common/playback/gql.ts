@@ -1,5 +1,5 @@
 export const GQL_URL = 'https://gql.twitch.tv/gql';
-export const CLIENT_ID = 'kimne78kx3ncx6brgo4mv6wki5h1ko';
+const CLIENT_ID = 'kimne78kx3ncx6brgo4mv6wki5h1ko';
 
 const PAT_HASH = 'ed230aa1e33e07eebb8928504583da78a5173989fadfb1ac94be06a04f3cdbe9';
 
@@ -46,10 +46,10 @@ export type GqlTransport = (
   signal?: AbortSignal | null,
 ) => Promise<{ status: number; body: string } | undefined>;
 
-export interface GqlCallOptions {
-  anonymous?: boolean;
-  transport?: GqlTransport;
-  signal?: AbortSignal | null;
+interface GqlCallOptions {
+  anonymous?: boolean | undefined;
+  transport?: GqlTransport | undefined;
+  signal?: AbortSignal | null | undefined;
 }
 
 const CAPTURED_HEADERS = [
@@ -81,7 +81,7 @@ function randomCacheBuster(): string {
   return String(Math.floor(Math.random() * 1e7));
 }
 
-export function isEdgeAdsHost(host: string): boolean {
+function isEdgeAdsHost(host: string): boolean {
   const lower = host.toLowerCase();
   return lower === 'edge.ads.twitch.tv' || lower.endsWith('.edge.ads.twitch.tv');
 }
@@ -299,7 +299,7 @@ async function postGql(
     body,
     credentials: 'omit',
     cache: 'no-store',
-    signal: options.signal ?? undefined,
+    signal: options.signal ?? null,
   });
 
   if (!response.ok) return;
@@ -352,7 +352,7 @@ export async function fetchAccessToken(
   channel: string,
   params: { playerType: string; platform: string; anonymous?: boolean },
   captured: GqlHeaders,
-  options: { transport?: GqlTransport; signal?: AbortSignal | null } = {},
+  options: { transport?: GqlTransport | undefined; signal?: AbortSignal | null | undefined } = {},
 ): Promise<AccessToken | undefined> {
   return fetchPlaybackToken(
     request,
@@ -373,7 +373,7 @@ export async function fetchVodAccessToken(
   request: typeof fetch,
   vodId: string,
   captured: GqlHeaders,
-  options: { transport?: GqlTransport; signal?: AbortSignal | null } = {},
+  options: { transport?: GqlTransport | undefined; signal?: AbortSignal | null | undefined } = {},
 ): Promise<AccessToken | undefined> {
   return fetchPlaybackToken(
     request,
@@ -404,7 +404,7 @@ export async function fetchLiveArchiveId(
   request: typeof fetch,
   channel: string,
   captured: GqlHeaders,
-  options: { transport?: GqlTransport; signal?: AbortSignal | null } = {},
+  options: { transport?: GqlTransport | undefined; signal?: AbortSignal | null | undefined } = {},
 ): Promise<string | undefined> {
   const query = `
     query {

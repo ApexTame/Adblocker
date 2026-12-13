@@ -20,7 +20,7 @@ function replaceBody(response: Response, text: string) {
   return result;
 }
 
-export type TrackEntry = {
+type TrackEntry = {
   channel: string;
   target: Variant;
   masterUrl: string;
@@ -107,12 +107,10 @@ export function filterPlaylists(
   return async (input, init) => {
     const raw = input instanceof Request ? input.url : String(input);
 
-    // 1. Instant blank-segment interception for registered ad URIs.
     if (blanks.has(raw)) {
       return blankSegmentResponse();
     }
 
-    // 2. Block CSAI (edge.ads.twitch.tv) & VOD ad hosts cleanly with empty 200.
     if (isCsaiOrVodAdUrl(raw, getPathname())) {
       onAdBlocked?.('csai');
       return new Response('', { status: 200 });
@@ -136,12 +134,11 @@ export function filterPlaylists(
       return request(input, init);
     }
 
-    // 3. Usher master playlist interception.
     const stream = streamFromUrl(url);
     if (stream) {
       if (isWhitelisted(stream.id)) return request(input, init);
 
-      // Strip parent_domains when using embed page tokens so Usher doesn't complain.
+      // Strip parent_domains when using embed page tokens so Usher accepts the master request.
       let nextInput = input;
       if (url.searchParams.has('parent_domains')) {
         const cleaned = new URL(raw);
@@ -173,7 +170,6 @@ export function filterPlaylists(
       return response;
     }
 
-    // 4. Media playlist interception (Video Weaver / *.playlist.*).
     if (url.hostname === 'usher.ttvnw.net') return request(input, init);
     const key = playlistKey(url);
     let track = tracks.get(key);

@@ -21,7 +21,13 @@ function mainPlayer() {
 
 export function shieldAdBreaks() {
   let activity:
-    | { id: string; start: number; expires: number; source?: BlockSource; quality?: string }
+    | {
+        id: string;
+        start: number;
+        expires: number;
+        source: BlockSource | undefined;
+        quality: string | undefined;
+      }
     | undefined;
   let overlay: ReturnType<typeof mountOverlay> | undefined;
   let timer: number | undefined;

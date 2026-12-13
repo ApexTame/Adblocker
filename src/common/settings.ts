@@ -1,7 +1,7 @@
 declare const browser: typeof chrome;
 export const api = typeof browser === 'undefined' ? chrome : browser;
 
-export const defaults = {
+const defaults = {
   stream: true,
   display: true,
   indicator: false,

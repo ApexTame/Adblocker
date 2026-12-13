@@ -1,6 +1,6 @@
 import { isMediaHost } from './manifest.ts';
 
-export type AdClass = 'none' | 'marked_live' | 'ssai';
+type AdClass = 'none' | 'marked_live' | 'ssai';
 
 export interface AdDetection {
   kind: AdClass;
@@ -13,8 +13,8 @@ interface ParsedSegment {
   uriLine: number;
   title: string;
   duration: number;
-  time?: number;
-  mapUri?: string;
+  time: number | undefined;
+  mapUri: string | undefined;
 }
 
 const TITLE_AD_PATTERN = /(?:Amazon\||stitched(?:-ad)?\b|^DCM,)/i;
@@ -58,7 +58,7 @@ function registerMediaUri(
   if (isMediaHost(resolved)) onBlankUri(resolved.href);
 }
 
-export function isStitchedMarker(line: string): boolean {
+function isStitchedMarker(line: string): boolean {
   if (!line.startsWith('#EXT-X-DATERANGE:')) return false;
 
   const cls = quotedAttr(line, 'CLASS');

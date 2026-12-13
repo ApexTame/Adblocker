@@ -12,8 +12,8 @@ const sourceLabels: Record<BlockSource, string> = {
 
 interface ChannelCardProps {
   hasTab: boolean;
-  channel?: string;
-  status?: TabStatus;
+  channel?: string | undefined;
+  status?: TabStatus | undefined;
   totalBlocked: number;
   whitelisted: boolean;
   busy: boolean;

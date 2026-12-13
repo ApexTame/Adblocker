@@ -95,7 +95,7 @@ export function resolveMedia(body: string, base: string): string | undefined {
 interface ArchiveSegment {
   lines: string[];
   uri: string;
-  map?: string;
+  map: string | undefined;
   elapsed: number;
 }
 

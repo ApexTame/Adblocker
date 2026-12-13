@@ -9,10 +9,10 @@ import {
   type Settings,
 } from '../../common/settings.ts';
 
-export interface TwitchTab {
+interface TwitchTab {
   id: number;
-  channel?: string;
-  status?: TabStatus;
+  channel: string | undefined;
+  status?: TabStatus | undefined;
 }
 
 function useTwitchTab(settings?: Settings) {
@@ -30,9 +30,12 @@ function useTwitchTab(settings?: Settings) {
       try {
         const [active] = await api.tabs.query({ active: true, currentWindow: true });
         if (active?.id !== undefined && active.url && isTwitchUrl(active.url)) {
-          current = { id: active.id, channel: channelFromUrl(active.url) };
-          current.status = await api.runtime.sendMessage({ type: 'status', tabId: active.id });
-          total = current.status?.totalBlocked ?? (await readTotalBlocked());
+          const status: TabStatus | undefined = await api.runtime.sendMessage({
+            type: 'status',
+            tabId: active.id,
+          });
+          current = { id: active.id, channel: channelFromUrl(active.url), status };
+          total = status?.totalBlocked ?? (await readTotalBlocked());
         } else {
           total = await readTotalBlocked();
         }

@@ -9,14 +9,14 @@ Twitch Adblocker blocks Twitch pre-rolls, mid-rolls, VOD ads, banners, and overl
 - **Support both browsers.** Account for Chromium and Firefox differences in MV3 background runtimes (`service_worker` vs. `scripts`), `scripting`, `declarativeNetRequest`, and `action` badge APIs.
 - **Respect saved state and privacy.** Persist only user preferences and local blocked counts in `chrome.storage.local`. Never log or copy channel names, whitelists, tokens, or auth headers into debug info or commits.
 
-Find the root cause, make the smallest correct change, and remove obsolete code. Follow the maintainer's scope and explain real platform constraints clearly.
+Find the root cause, make the smallest correct change, and remove complexity that no longer serves it. Follow the maintainer's scope and explain real platform constraints clearly.
 
 ## Common traps
 
 - **Wrong checkout or loaded build.** Before editing, confirm the checkout path, branch, and working changes. Before browser testing, rebuild and verify the loaded unpacked addon comes from `dist/chromium` or `dist/firefox` in this checkout.
 - **Session correlation and low-res lock-in.** Twitch ties ad state to `Authorization`, `X-Device-Id`, and `Client-Session-Id`, and reuses session IDs on cached masters. Anonymous backup requests must strip all three headers, and any temporary 480p fallback must periodically probe fresh HD sessions instead of staying locked on 480p for the full break.
 - **Stale playlists and worker races.** Twitch creates its player worker from a Blob URL and may revoke it immediately, and a switched backup stream can restart `EXT-X-MEDIA-SEQUENCE` at zero. Preserve bounded Blob capture, monotonic live sequence alignment, and generation checks so late responses never revive an ended break.
-- **Incomplete cleanup.** Release timers, listeners, Shadow DOM overlays, and worker references on navigation, channel switches, disable/re-enable, or `pagehide`.
+- **One-way state doors and leaks.** Every state transition needs a clean way back and visible status (480p -> HD upgrade, whitelisted -> resume blocking, paused -> active, overlay mounted -> cleared). Release timers, listeners, Shadow DOM overlays, and worker references on navigation, channel switches, disable/re-enable, or `pagehide`.
 
 ## Cover the affected paths
 
@@ -29,16 +29,17 @@ Exercise the applicable cases and state clearly what was tested with controlled 
 
 ## Development and verification
 
-| Task                       | Command or location                                                                                |
-| -------------------------- | -------------------------------------------------------------------------------------------------- |
-| Install dependencies       | `npm ci`                                                                                           |
-| Full source check + build  | `npm run check` (ESLint, Prettier, TypeScript, Node unit tests, Vite build for Chromium & Firefox) |
-| Build both browsers + ZIPs | `npm run build` (`vite build` -> `dist/chromium`, `dist/firefox`, and ZIP archives)                |
-| Unit tests only            | `npm test` (`node --test tests/*.test.ts`)                                                         |
-| Chromium integration test  | `npm run test:extension` (Playwright against `dist/chromium`)                                      |
-| Format all files           | `npm run format`                                                                                   |
+| Task                       | Command or location                                                                                      |
+| -------------------------- | -------------------------------------------------------------------------------------------------------- |
+| Install dependencies       | `npm ci`                                                                                                 |
+| Full source check + build  | `npm run check` (ESLint, Prettier, TypeScript, Knip, Node unit tests, Vite build for Chromium & Firefox) |
+| Dead-code & unused exports | `npm run knip`                                                                                           |
+| Build both browsers + ZIPs | `npm run build` (`vite build` -> `dist/chromium`, `dist/firefox`, and ZIP archives)                      |
+| Unit tests only            | `npm test` (`node --test tests/*.test.ts`)                                                               |
+| Chromium integration test  | `npm run test:extension` (Playwright against `dist/chromium`)                                            |
+| Format all files           | `npm run format`                                                                                         |
 
-- Fix lint, format, typecheck, and test failures before handoff. Run `npm run check` and `npm run test:extension` after changes affecting playback, background, content scripts, or popup/overlay UI.
+- Fix lint, format, typecheck, knip, and test failures before handoff. Run `npm run check` and `npm run test:extension` after changes affecting playback, background, content scripts, or popup/overlay UI.
 - Run `git diff --check` before committing or handing off. Distinguish controlled Playwright/unit checks from live Twitch observations and note any unverified browser or live ad-break paths.
 
 ## Runtime ownership
@@ -54,11 +55,15 @@ Exercise the applicable cases and state clearly what was tested with controlled 
 
 Validate all cross-world `postMessage` and `runtime.onMessage` payloads at runtime boundaries. Keep host permissions and manifest capabilities minimal.
 
-## Code conventions
+## Taste & code conventions
 
-- **Types and clarity.** Keep strict TypeScript (`strict`, `noUncheckedIndexedAccess`, `verbatimModuleSyntax`). Validate `unknown` inputs, avoid `any`, keep modules focused and well-spaced, and extract shared helpers instead of duplicating request or parsing logic.
-- **UI and styling.** Keep all styles in SCSS under `src/assets/style/` with shared dark-black tokens in `src/assets/style/_theme.scss` (`#050506` canvas, `#0b0b0e` surfaces, `#1e1e26` borders, `#9146ff` accent). Keep reusable React controls in `src/ui/components/` and popup orchestration in `src/ui/popup/`.
+- **Boundaries.** Complexity belongs at the browser/Twitch adapter boundary (`src/content/`, `src/background/`, `src/player/`). Core playback orchestration (`src/common/playback/`) stays pure and testable; UI components (`src/ui/`) stay dumb.
+- **Types.** Prefer inferred types for locals and explicit types at module boundaries. Never use `any`. Keep strict TypeScript (`strict`, `exactOptionalPropertyTypes`, `noUncheckedIndexedAccess`, `erasableSyntaxOnly`, `verbatimModuleSyntax`) and validate `unknown` inputs.
+- **Comments.** Default to no comment. Write a short 1–4 line comment only for an external Twitch/browser quirk, constraint, or invariant the code itself cannot show. Never leave silent lint suppressions without a reason.
+- **React & styling.** Use `useEffect` only to synchronize with external systems (storage, tabs, timers); derive everything else in render and act in handlers. Keep all styles in SCSS under `src/assets/style/` with shared dark-black tokens in `src/assets/style/_theme.scss`. UI primitives own their styling via props/variants, and avoid continuously repainting idle CSS animations.
+- **Docs & dead code.** Do not maintain file catalogs or repeat code constants in prose — anything that can drift will drift. Remove unused exports, dead styles, and obsolete code (`npm run knip`).
 - **Build pipeline.** `manifest.ts` defines both browser manifests; `vite.config.ts` compiles SCSS, builds the popup, bundles standalone IIFE scripts (`background.js`, `bridge.js`, `page.js`, `worker.js`), rasterizes `src/assets/icons/mark.svg`, and packages both ZIPs.
+- If a guideline here fights the task in front of you, say so loudly and get maintainer sign-off before breaking it.
 
 ## Delivery
 

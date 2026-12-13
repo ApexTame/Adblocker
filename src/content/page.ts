@@ -85,7 +85,6 @@ async function readBodyText(
   }
 }
 
-// Bridge settings sync (isolated content script <-> MAIN world).
 window.addEventListener('message', (event) => {
   if (event.source !== window || event.origin !== location.origin || !event.data) return;
 
@@ -100,7 +99,6 @@ window.addEventListener('message', (event) => {
 
 window.postMessage({ twitchAdblockerGetSettings: true }, location.origin);
 
-// Fetch interception: CSAI blocking, GQL header capture / pre-roll rewrite, and HLS recovery.
 const nativeFetch = window.fetch.bind(window);
 
 const playlistFetch = filterPlaylists(nativeFetch, {

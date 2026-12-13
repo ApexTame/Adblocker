@@ -19,7 +19,7 @@ export interface BackupCandidate {
 
 // Ordered strictly HD-first (authenticated + fresh anonymous HD sessions) before
 // low-resolution emergency fallbacks (PbP / autoplay), so HD is always preferred.
-export const BACKUP_CANDIDATES: readonly BackupCandidate[] = [
+const BACKUP_CANDIDATES: readonly BackupCandidate[] = [
   { id: 'site@android', playerType: 'site', platform: 'android', hd: true },
   { id: 'site@ios', playerType: 'site', platform: 'ios', hd: true },
   { id: 'embed@web', playerType: 'embed', platform: 'web', hd: true },
@@ -40,9 +40,9 @@ const COOLDOWN_MS = 4000;
 const PROBE_WAVE_SIZE = 4;
 const HD_MIN_HEIGHT = 720;
 
-export type BackupTier = 'all' | 'hd' | 'fallback';
+type BackupTier = 'all' | 'hd' | 'fallback';
 
-export interface BackupFetchOptions {
+interface BackupFetchOptions {
   tier?: BackupTier;
   forceFresh?: boolean;
 }
@@ -71,10 +71,10 @@ export interface BackupPool {
 export interface BackupPoolOptions {
   request: typeof fetch;
   channel: string;
-  masterUrl?: string;
+  masterUrl?: string | undefined;
   getHeaders: () => GqlHeaders;
-  gqlTransport?: GqlTransport;
-  candidates?: readonly BackupCandidate[];
+  gqlTransport?: GqlTransport | undefined;
+  candidates?: readonly BackupCandidate[] | undefined;
 }
 
 export function isHdQuality(variant: Variant, target: Variant): boolean {
@@ -132,7 +132,7 @@ export function createBackupPool({
       const response = await request(url, {
         credentials: 'omit',
         cache: 'no-store',
-        signal: signal ?? undefined,
+        signal: signal ?? null,
       });
       if (!response.ok) return;
       return await response.text();

@@ -6,7 +6,7 @@ import { Icon } from './Icon.tsx';
 const manifest = api.runtime.getManifest();
 const browser = location.protocol === 'moz-extension:' ? 'Firefox' : 'Chromium';
 
-export function buildDebugInfo(settings: Settings, status?: TabStatus) {
+function buildDebugInfo(settings: Settings, status?: TabStatus) {
   const { stream, display, indicator } = settings;
   // Never serialize the tab URL, channel name or whitelist.
   return {
@@ -24,7 +24,13 @@ export function buildDebugInfo(settings: Settings, status?: TabStatus) {
   };
 }
 
-export function FooterBar({ settings, status }: { settings: Settings; status?: TabStatus }) {
+export function FooterBar({
+  settings,
+  status,
+}: {
+  settings: Settings;
+  status?: TabStatus | undefined;
+}) {
   const [result, setResult] = useState('');
 
   useEffect(() => {

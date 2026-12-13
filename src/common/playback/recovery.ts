@@ -32,7 +32,7 @@ export interface RecoveryOptions {
   target: Variant;
   pool: BackupPool;
   onBlankUri: (uri: string) => void;
-  onActivity?: (event: Activity) => void;
+  onActivity?: ((event: Activity) => void) | undefined;
 }
 
 // Per-rendition playlist recovery state machine.

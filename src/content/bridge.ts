@@ -2,15 +2,15 @@ import { isActivity, isAdBlockedEvent, type BlockSource } from '../common/activi
 import { api, channelFromUrl, readSettings, type Settings } from '../common/settings.ts';
 
 interface ChannelStats {
-  channel?: string;
+  channel: string | undefined;
   state: 'ready' | 'blocking';
-  source?: BlockSource;
+  source: BlockSource | undefined;
   blocked: number;
   backups: number;
 }
 
 function fresh(channel?: string): ChannelStats {
-  return { channel, state: 'ready', blocked: 0, backups: 0 };
+  return { channel, state: 'ready', source: undefined, blocked: 0, backups: 0 };
 }
 
 let stats: ChannelStats = fresh();
