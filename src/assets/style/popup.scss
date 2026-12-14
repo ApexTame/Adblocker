@@ -52,13 +52,14 @@ button {
 }
 
 .ta-home {
-  gap: 14px;
-  padding: 18px 16px 16px;
+  gap: 12px;
+  padding: 14px;
 
-  &-hero {
-    display: flex;
-    justify-content: center;
-    padding: 4px 0 2px;
+  &-count {
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--ta-dim);
+    white-space: nowrap;
   }
 }
 
@@ -66,40 +67,11 @@ button {
   display: grid;
   place-items: center;
   flex: none;
-
-  &[data-size='sm'] {
-    width: 30px;
-    height: 30px;
-    border-radius: 8px;
-    background: var(--ta-surface-2);
-    border: 1px solid var(--ta-border);
-  }
-
-  &[data-size='lg'] {
-    width: 48px;
-    height: 48px;
-  }
-}
-
-.ta-divider {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 0 2px;
-
-  &-line {
-    flex: 1;
-    height: 1px;
-    background: var(--ta-border);
-  }
-
-  &-label {
-    font-size: 11px;
-    font-weight: 650;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-    color: var(--ta-muted);
-  }
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--ta-surface-2);
+  border: 1px solid var(--ta-border);
 }
 
 .ta-platform-list {

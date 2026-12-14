@@ -1,13 +1,7 @@
-interface BrandMarkProps {
-  size?: 'sm' | 'lg';
-}
-
-export function BrandMark({ size = 'sm' }: BrandMarkProps) {
-  const px = size === 'lg' ? 44 : 22;
-  const src = size === 'lg' ? 'icons/96.png' : 'icons/48.png';
+export function BrandMark() {
   return (
-    <span className="ta-brand-mark" data-size={size}>
-      <img src={src} alt="" width={px} height={px} />
+    <span className="ta-brand-mark">
+      <img src="icons/48.png" alt="" width={18} height={18} />
     </span>
   );
 }

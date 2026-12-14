@@ -3,7 +3,6 @@ import type { Settings } from '../../../shared/settings.ts';
 import { PlatformCard } from '../../components/PlatformCard.tsx';
 import { ReloadNotice } from '../../components/ReloadNotice.tsx';
 import { BrandMark } from '../../elements/BrandMark.tsx';
-import { Divider } from '../../elements/Divider.tsx';
 
 interface PlatformsHomeProps {
   settings: Settings;
@@ -26,13 +25,19 @@ export function PlatformsHome({
   onOpenPlatform,
   onReload,
 }: PlatformsHomeProps) {
+  const activeCount = PLATFORMS.filter((platform) => settings.platforms[platform.id]).length;
+
   return (
     <main className="ta-popup ta-home">
-      <header className="ta-home-hero">
-        <BrandMark size="lg" />
+      <header className="ta-header">
+        <div className="ta-header-title">
+          <BrandMark />
+          <h1>Platforms</h1>
+        </div>
+        <span className="ta-home-count">
+          {activeCount === 0 ? 'All off' : `${activeCount} active`}
+        </span>
       </header>
-
-      <Divider label="Platforms" />
 
       <section className="ta-platform-list" aria-label="Platforms">
         {PLATFORMS.map((platform) => (
