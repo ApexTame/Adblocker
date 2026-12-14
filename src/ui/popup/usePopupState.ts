@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { isKickUrl, kickChannelFromUrl } from '../../platforms/Kick/channel.ts';
+import { isPeacockUrl, peacockAssetFromUrl } from '../../platforms/Peacock/channel.ts';
 import { channelFromUrl, isTwitchUrl } from '../../platforms/Twitch/channel.ts';
 import { api } from '../../shared/api.ts';
 import type { PlatformId } from '../../shared/platforms.ts';
@@ -7,13 +8,14 @@ import {
   readSettings,
   readTotalBlocked,
   type KickSettings,
+  type PeacockSettings,
   type Settings,
 } from '../../shared/settings.ts';
 import type { TabStatus } from '../../shared/types.ts';
 
 export interface ActiveTab {
   id: number;
-  platform: 'twitch' | 'kick';
+  platform: PlatformId;
   channel: string | undefined;
   status?: TabStatus | undefined;
 }
@@ -33,7 +35,13 @@ function useActiveTab(settings?: Settings) {
       try {
         const [active] = await api.tabs.query({ active: true, currentWindow: true });
         const url = active?.url ?? '';
-        const platform = isTwitchUrl(url) ? 'twitch' : isKickUrl(url) ? 'kick' : undefined;
+        const platform: PlatformId | undefined = isTwitchUrl(url)
+          ? 'twitch'
+          : isKickUrl(url)
+            ? 'kick'
+            : isPeacockUrl(url)
+              ? 'peacock'
+              : undefined;
         if (active?.id !== undefined && platform) {
           const status: TabStatus | undefined = await api.runtime.sendMessage({
             type: 'status',
@@ -42,7 +50,12 @@ function useActiveTab(settings?: Settings) {
           current = {
             id: active.id,
             platform,
-            channel: platform === 'twitch' ? channelFromUrl(url) : kickChannelFromUrl(url),
+            channel:
+              platform === 'twitch'
+                ? channelFromUrl(url)
+                : platform === 'kick'
+                  ? kickChannelFromUrl(url)
+                  : peacockAssetFromUrl(url),
             status,
           };
           total = status?.totalBlocked ?? (await readTotalBlocked());
@@ -72,14 +85,14 @@ export function usePopupState() {
   const [settings, setSettings] = useState<Settings>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [changedPlatform, setChangedPlatform] = useState<'twitch' | 'kick'>();
+  const [changedPlatform, setChangedPlatform] = useState<PlatformId>();
   const { tab, totalBlocked } = useActiveTab(settings);
 
   useEffect(() => {
     readSettings().then(setSettings, () => setError('Could not load settings.'));
   }, []);
 
-  async function save(next: Settings, reloadTarget?: 'twitch' | 'kick') {
+  async function save(next: Settings, reloadTarget?: PlatformId) {
     if (busy) return false;
     setBusy(true);
     setError('');
@@ -105,6 +118,7 @@ export function usePopupState() {
         ? { ...settings.platforms, ...patch.platforms }
         : settings.platforms,
       kick: patch.kick ? { ...settings.kick, ...patch.kick } : settings.kick,
+      peacock: patch.peacock ? { ...settings.peacock, ...patch.peacock } : settings.peacock,
     };
     const needsTwitchReload =
       patch.stream !== undefined || patch.display !== undefined || patch.whitelist !== undefined;
@@ -126,14 +140,23 @@ export function usePopupState() {
     return save(next, needsKickReload ? 'kick' : undefined);
   }
 
+  function updatePeacock(patch: Partial<PeacockSettings>) {
+    if (!settings) return Promise.resolve(false);
+    const next: Settings = {
+      ...settings,
+      peacock: { ...settings.peacock, ...patch },
+    };
+    const needsPeacockReload = patch.vod !== undefined || patch.live !== undefined;
+    return save(next, needsPeacockReload ? 'peacock' : undefined);
+  }
+
   function togglePlatform(id: PlatformId, enabled: boolean) {
     if (!settings) return Promise.resolve(false);
     const next: Settings = {
       ...settings,
       platforms: { ...settings.platforms, [id]: enabled },
     };
-    const target = id === 'twitch' || id === 'kick' ? id : undefined;
-    return save(next, target);
+    return save(next, id);
   }
 
   async function reload() {
@@ -155,6 +178,7 @@ export function usePopupState() {
     changedPlatform,
     update,
     updateKick,
+    updatePeacock,
     togglePlatform,
     reload,
   };

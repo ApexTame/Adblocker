@@ -9,7 +9,7 @@ const manifest = api.runtime.getManifest();
 const browser = location.protocol === 'moz-extension:' ? 'Firefox' : 'Chromium';
 
 function buildDebugInfo(settings: Settings, status?: TabStatus) {
-  const { platforms, stream, display, indicator, kick } = settings;
+  const { platforms, stream, display, indicator, kick, peacock } = settings;
   // Never serialize the tab URL, channel name or whitelist.
   return {
     version: manifest.version,
@@ -22,6 +22,11 @@ function buildDebugInfo(settings: Settings, status?: TabStatus) {
       endStream: kick.endStream,
       banners: kick.banners,
       indicator: kick.indicator,
+    },
+    peacock: {
+      vod: peacock.vod,
+      live: peacock.live,
+      indicator: peacock.indicator,
     },
     state: status?.state ?? 'unknown',
     source: status?.source,

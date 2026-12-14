@@ -100,6 +100,49 @@ await context.route('https://**/*', async (route) => {
       'application/javascript',
     );
   }
+  if (
+    url ===
+    'https://www.peacocktv.com/watch/asset/tv/law-and-order-special-victims-unit/7323295882704556112'
+  ) {
+    return serve(
+      '<title>Law & Order: Special Victims Unit - Peacock</title><div class="playback-container" style="width:800px;height:450px"><video></video></div>',
+      'text/html',
+    );
+  }
+  if (url === 'https://play.ovp.peacocktv.com/video/playouts/vod') {
+    return serve(
+      JSON.stringify({
+        asset: {
+          endpoints: [
+            {
+              url: 'https://g005-sf-us-cmaf-prd-fy.cdn.peacocktv.com/pub/global/svu/master_cmaf.mpd',
+            },
+          ],
+        },
+        protection: {
+          type: 'WIDEVINE',
+          licenceAcquisitionUrl: 'https://play.ovp.peacocktv.com/drm',
+        },
+        adInstructions: { dai_PreRollEnabled: 'true', dai_MidRollEnabled: 'true' },
+        thirdParties: { FREEWHEEL: { contentId: 'svu-s28e1' } },
+      }),
+      'application/json',
+    );
+  }
+  if (
+    url === 'https://pconfig-prd.cdn.peacocktv.com/js/20.0.2-4/peacock/browser/browser-config.json'
+  ) {
+    return serve(
+      JSON.stringify({
+        default: {
+          defaultPlayer: 'Tape',
+          requestSlePreroll: true,
+          addons: { adInsertion: { enabled: true } },
+        },
+      }),
+      'application/json',
+    );
+  }
   if (url === 'https://gql.twitch.tv/gql') {
     const body = JSON.parse(req.postData() || '{}');
     if (body.variables?.playerType && !req.headers()['authorization']?.includes('backup-check')) {
@@ -161,13 +204,15 @@ try {
     worker.evaluate(async () =>
       (await chrome.scripting.getRegisteredContentScripts()).map((item) => item.id).sort(),
     );
-  for (let i = 0; i < 50 && (await registrations()).length !== 5; i++) await delay(100);
-  // Twitch and Kick blocking start enabled out of the box (no proxy needed).
+  for (let i = 0; i < 50 && (await registrations()).length !== 7; i++) await delay(100);
+  // Twitch, Kick, and Peacock blocking start enabled out of the box (no proxy needed).
   assert.deepEqual(await registrations(), [
     'bridge',
     'display',
     'kick-bridge',
     'kick-page',
+    'peacock-bridge',
+    'peacock-page',
     'stream',
   ]);
 
@@ -290,11 +335,16 @@ try {
     'rgb(5, 5, 6)',
   );
 
-  // Platforms home shows Twitch and Kick enabled by default and Peacock disabled until toggled.
+  // Platforms home shows Twitch, Kick, and Peacock enabled by default.
   assert.equal(await popup.locator('#platform-twitch').isChecked(), true);
   assert.equal(await popup.locator('#platform-kick').isChecked(), true);
-  assert.equal(await popup.locator('#platform-peacock').isChecked(), false);
-  assert.equal(await popup.getByRole('button', { name: 'Peacock is disabled' }).isDisabled(), true);
+  assert.equal(await popup.locator('#platform-peacock').isChecked(), true);
+
+  // Clicking enabled Peacock opens the Peacock settings view and navigates back cleanly.
+  await popup.getByRole('button', { name: 'Open Peacock settings' }).click();
+  await popup.getByRole('heading', { name: 'Peacock', level: 1 }).waitFor();
+  await popup.getByText('Live & Sports ads').waitFor();
+  await popup.getByRole('button', { name: 'Back to platforms' }).click();
 
   // Clicking enabled Kick opens the Kick settings view and navigates back cleanly.
   await popup.getByRole('button', { name: 'Open Kick settings' }).click();
@@ -328,6 +378,8 @@ try {
     'indicator',
     'kick-bridge',
     'kick-page',
+    'peacock-bridge',
+    'peacock-page',
     'stream',
   ]);
   await badge.getByText('Blocking ads').waitFor();
@@ -440,11 +492,16 @@ try {
   }
   assert.equal(hermesBadge, '1');
 
-  // Disabling Twitch Video + Display removes Twitch scripts & DNR rules cleanly while keeping Kick active.
+  // Disabling Twitch Video + Display removes Twitch scripts & DNR rules cleanly while keeping Kick and Peacock active.
   await toggle('indicator');
   await toggle('display');
   await toggle('stream');
-  assert.deepEqual(await registrations(), ['kick-bridge', 'kick-page']);
+  assert.deepEqual(await registrations(), [
+    'kick-bridge',
+    'kick-page',
+    'peacock-bridge',
+    'peacock-page',
+  ]);
   assert.deepEqual(
     await worker.evaluate(() => chrome.declarativeNetRequest.getEnabledRulesets()),
     [],
@@ -464,17 +521,26 @@ try {
     'display',
     'kick-bridge',
     'kick-page',
+    'peacock-bridge',
+    'peacock-page',
     'stream',
   ]);
   await popup.getByRole('button', { name: 'Back to platforms' }).click();
   await toggle('platform-twitch');
-  assert.deepEqual(await registrations(), ['kick-bridge', 'kick-page']);
+  assert.deepEqual(await registrations(), [
+    'kick-bridge',
+    'kick-page',
+    'peacock-bridge',
+    'peacock-page',
+  ]);
   await toggle('platform-twitch');
   assert.deepEqual(await registrations(), [
     'bridge',
     'display',
     'kick-bridge',
     'kick-page',
+    'peacock-bridge',
+    'peacock-page',
     'stream',
   ]);
 
@@ -529,13 +595,135 @@ try {
   await kickPage.close();
 
   await toggle('platform-kick');
-  assert.deepEqual(await registrations(), ['bridge', 'display', 'stream']);
+  assert.deepEqual(await registrations(), [
+    'bridge',
+    'display',
+    'peacock-bridge',
+    'peacock-page',
+    'stream',
+  ]);
   await toggle('platform-kick');
   assert.deepEqual(await registrations(), [
     'bridge',
     'display',
     'kick-bridge',
     'kick-page',
+    'peacock-bridge',
+    'peacock-page',
+    'stream',
+  ]);
+
+  // Peacock OVP playout XHR rewrite (arraybuffer), browser-config disable, VAM/DAI 204 failover, CVSDK hook, and badge.
+  const peacockPage = await context.newPage();
+  peacockPage.on('pageerror', (error) => errors.push(error.message));
+  peacockPage.setDefaultTimeout(5000);
+  await peacockPage.goto(
+    'https://www.peacocktv.com/watch/asset/tv/law-and-order-special-victims-unit/7323295882704556112',
+  );
+  const peacockChecks = await peacockPage.evaluate(async () => {
+    const xhrJson = (url) =>
+      new Promise((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open('GET', url, true);
+        xhr.responseType = 'arraybuffer';
+        xhr.onload = () =>
+          resolve({ status: xhr.status, text: new TextDecoder().decode(xhr.response) });
+        xhr.onerror = () => reject(new Error('XHR failed: ' + url));
+        xhr.send();
+      });
+
+    const playoutRes = await xhrJson('https://play.ovp.peacocktv.com/video/playouts/vod');
+    const configRes = await xhrJson(
+      'https://pconfig-prd.cdn.peacocktv.com/js/20.0.2-4/peacock/browser/browser-config.json',
+    );
+    const vamRes = await xhrJson('https://video-ads-module.ad-tech.nbcuni.com/v1/freewheel-params');
+    const daiStatus = (
+      await fetch(
+        'https://g005-sf-us-cmaf-prd-fy.cdn.peacocktv.com/dai/pub/global/svu/master_cmaf.mpd',
+      )
+    ).status;
+
+    class MockCoreVideoInternal {
+      static propositionExtensions;
+      static registerPropositionExtensions(ext) {
+        this.propositionExtensions = ext;
+      }
+    }
+    class MockCoreVideoSdk extends MockCoreVideoInternal {
+      static async initialise(opts) {
+        this.registerPropositionExtensions({ adsDisabled: {} });
+        return opts;
+      }
+      static prefetch(item) {
+        return item;
+      }
+    }
+    globalThis.CVSDK = { CoreVideoSdk: MockCoreVideoSdk };
+    const initOpts = { sdkConfig: { addons: { adInsertion: { enabled: true } } } };
+    await MockCoreVideoSdk.initialise(initOpts);
+    const prefetchItem = { type: 'VOD' };
+    MockCoreVideoSdk.prefetch(prefetchItem);
+
+    return {
+      playout: JSON.parse(playoutRes.text),
+      browserConfig: JSON.parse(configRes.text),
+      vamStatus: vamRes.status,
+      daiStatus,
+      initAdInsertionEnabled: initOpts.sdkConfig.addons.adInsertion.enabled,
+      browserAdsDisabledVod: MockCoreVideoSdk.propositionExtensions.adsDisabled.Browser({
+        type: 'VOD',
+      }),
+      prefetchDisabled: prefetchItem.adInsertion?.disabled === true,
+    };
+  });
+
+  assert.equal(peacockChecks.playout.adInstructions.dai_PreRollEnabled, 'false');
+  assert.equal(peacockChecks.playout.adInstructions.dai_MidRollEnabled, 'false');
+  assert.equal(
+    peacockChecks.playout.asset.endpoints[0].url,
+    'https://g005-sf-us-cmaf-prd-fy.cdn.peacocktv.com/pub/global/svu/master_cmaf.mpd',
+  );
+  assert.equal(peacockChecks.browserConfig.default.addons.adInsertion.enabled, false);
+  assert.equal(peacockChecks.browserConfig.default.requestSlePreroll, false);
+  assert.equal(peacockChecks.vamStatus, 204);
+  assert.equal(peacockChecks.daiStatus, 204);
+  assert.equal(peacockChecks.initAdInsertionEnabled, false);
+  assert.equal(peacockChecks.browserAdsDisabledVod, true);
+  assert.equal(peacockChecks.prefetchDisabled, true);
+
+  const peacockTabId = await worker.evaluate(async () => {
+    const tabs = await chrome.tabs.query({ url: 'https://www.peacocktv.com/*' });
+    return tabs[0]?.id;
+  });
+  assert.ok(typeof peacockTabId === 'number');
+  let peacockBadge = '';
+  for (let i = 0; i < 20; i++) {
+    peacockBadge = await worker.evaluate(
+      (tabId) => chrome.action.getBadgeText({ tabId }),
+      peacockTabId,
+    );
+    if (peacockBadge !== '') break;
+    await delay(100);
+  }
+  assert.ok(Number(peacockBadge) >= 1);
+  await peacockPage.close();
+
+  await toggle('platform-peacock');
+  assert.deepEqual(await registrations(), [
+    'bridge',
+    'display',
+    'kick-bridge',
+    'kick-page',
+    'stream',
+  ]);
+  await toggle('platform-peacock');
+  assert.deepEqual(await registrations(), [
+    'bridge',
+    'display',
+    'kick-bridge',
+    'kick-page',
+    'peacock-bridge',
+    'peacock-page',
     'stream',
   ]);
   await page.goto('https://example.org/');

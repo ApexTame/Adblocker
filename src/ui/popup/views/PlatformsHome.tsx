@@ -9,7 +9,7 @@ import { Icon } from '../../elements/Icon.tsx';
 interface PlatformsHomeProps {
   settings: Settings;
   canReload: boolean;
-  changedPlatform?: 'twitch' | 'kick' | undefined;
+  changedPlatform?: PlatformId | undefined;
   busy: boolean;
   error: string;
   onTogglePlatform: (id: PlatformId, enabled: boolean) => void;

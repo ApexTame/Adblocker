@@ -16,10 +16,14 @@ export function createManifest(target: BrowserTarget) {
   return {
     manifest_version: 3,
     name: 'Twitch Adblocker',
-    description: 'Blocks video, banner, and overlay ads on Twitch and Kick.',
+    description: 'Blocks video, banner, and overlay ads on Twitch, Kick, and Peacock.',
     version: packageJson.version,
     permissions: ['scripting', 'storage', 'declarativeNetRequest'],
-    host_permissions: ['https://*.twitch.tv/*', 'https://*.kick.com/*'],
+    host_permissions: [
+      'https://*.twitch.tv/*',
+      'https://*.kick.com/*',
+      'https://*.peacocktv.com/*',
+    ],
     declarative_net_request: {
       rule_resources: [{ id: 'display', enabled: true, path: 'rules.json' }],
     },

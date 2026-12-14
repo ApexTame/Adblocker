@@ -12,6 +12,12 @@ export type KickSettings = {
   whitelist: string[];
 };
 
+export type PeacockSettings = {
+  vod: boolean;
+  live: boolean;
+  indicator: boolean;
+};
+
 export type Settings = {
   platforms: PlatformFlags;
   stream: boolean;
@@ -19,12 +25,13 @@ export type Settings = {
   indicator: boolean;
   whitelist: string[];
   kick: KickSettings;
+  peacock: PeacockSettings;
 };
 
 const DEFAULT_PLATFORMS: PlatformFlags = {
   twitch: true,
   kick: true,
-  peacock: false,
+  peacock: true,
 };
 
 const DEFAULT_KICK: KickSettings = {
@@ -36,6 +43,12 @@ const DEFAULT_KICK: KickSettings = {
   whitelist: [],
 };
 
+const DEFAULT_PEACOCK: PeacockSettings = {
+  vod: true,
+  live: true,
+  indicator: false,
+};
+
 const defaults: Settings = {
   platforms: DEFAULT_PLATFORMS,
   stream: true,
@@ -43,6 +56,7 @@ const defaults: Settings = {
   indicator: false,
   whitelist: [],
   kick: DEFAULT_KICK,
+  peacock: DEFAULT_PEACOCK,
 };
 
 const TOTAL_BLOCKED_KEY = 'totalBlocked';
@@ -91,15 +105,30 @@ function parseKickSettings(value: unknown): KickSettings | undefined {
   };
 }
 
+function parsePeacockSettings(value: unknown): PeacockSettings | undefined {
+  if (value === undefined) return { ...DEFAULT_PEACOCK };
+  if (typeof value !== 'object' || value === null) return;
+  const candidate = value as Record<string, unknown>;
+  const vod = candidate.vod ?? DEFAULT_PEACOCK.vod;
+  const live = candidate.live ?? DEFAULT_PEACOCK.live;
+  const indicator = candidate.indicator ?? DEFAULT_PEACOCK.indicator;
+  if (typeof vod !== 'boolean' || typeof live !== 'boolean' || typeof indicator !== 'boolean') {
+    return;
+  }
+  return { vod, live, indicator };
+}
+
 export function parseSettings(value: unknown): Settings | undefined {
   if (typeof value !== 'object' || value === null) return;
   const candidate = value as Record<string, unknown>;
   const { stream, display, indicator, whitelist } = candidate;
   const platforms = parsePlatforms(candidate.platforms);
   const kick = parseKickSettings(candidate.kick);
+  const peacock = parsePeacockSettings(candidate.peacock);
   if (
     !platforms ||
     !kick ||
+    !peacock ||
     typeof stream !== 'boolean' ||
     typeof display !== 'boolean' ||
     typeof indicator !== 'boolean' ||
@@ -115,6 +144,7 @@ export function parseSettings(value: unknown): Settings | undefined {
     indicator,
     whitelist: [...new Set(whitelist.map((name) => name.toLowerCase()))],
     kick,
+    peacock,
   };
 }
 
@@ -125,6 +155,7 @@ export async function readSettings(): Promise<Settings> {
       ...defaults,
       platforms: { ...DEFAULT_PLATFORMS },
       kick: { ...DEFAULT_KICK, whitelist: [] },
+      peacock: { ...DEFAULT_PEACOCK },
     }
   );
 }

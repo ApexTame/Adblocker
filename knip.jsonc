@@ -9,6 +9,8 @@
     "src/platforms/Kick/content/bridge.ts",
     "src/platforms/Kick/content/page.ts",
     "src/platforms/Kick/content/worker.ts",
+    "src/platforms/Peacock/content/bridge.ts",
+    "src/platforms/Peacock/content/page.ts",
     "src/ui/popup/main.tsx",
     "tests/*.test.ts",
   ],

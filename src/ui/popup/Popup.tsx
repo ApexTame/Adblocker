@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { getPlatformInfo, type PlatformId } from '../../shared/platforms.ts';
+import type { PlatformId } from '../../shared/platforms.ts';
 import { usePopupState } from './usePopupState.ts';
-import { ComingSoonView } from './views/ComingSoonView.tsx';
 import { KickView } from './views/KickView.tsx';
+import { PeacockView } from './views/PeacockView.tsx';
 import { PlatformsHome } from './views/PlatformsHome.tsx';
 import { TwitchView } from './views/TwitchView.tsx';
 
@@ -16,6 +16,7 @@ export function Popup() {
     changedPlatform,
     update,
     updateKick,
+    updatePeacock,
     togglePlatform,
     reload,
   } = usePopupState();
@@ -64,11 +65,17 @@ export function Popup() {
     );
   }
 
-  if (activePlatform) {
+  if (activePlatform === 'peacock') {
     return (
-      <ComingSoonView
-        platform={getPlatformInfo(activePlatform)}
+      <PeacockView
         settings={settings}
+        tab={tab?.platform === 'peacock' ? tab : undefined}
+        totalBlocked={totalBlocked}
+        busy={busy}
+        error={error}
+        changed={changedPlatform === 'peacock'}
+        onUpdatePeacock={updatePeacock}
+        onReload={reload}
         onBack={() => setSelectedPlatform(undefined)}
       />
     );

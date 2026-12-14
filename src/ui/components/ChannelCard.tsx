@@ -23,9 +23,9 @@ interface ChannelCardProps {
   channel?: string | undefined;
   status?: TabStatus | undefined;
   totalBlocked: number;
-  whitelisted: boolean;
+  whitelisted?: boolean;
   busy: boolean;
-  onToggleWhitelist: () => void;
+  onToggleWhitelist?: (() => void) | undefined;
 }
 
 export function ChannelCard({
@@ -34,7 +34,7 @@ export function ChannelCard({
   channel,
   status,
   totalBlocked,
-  whitelisted,
+  whitelisted = false,
   busy,
   onToggleWhitelist,
 }: ChannelCardProps) {
@@ -91,7 +91,7 @@ export function ChannelCard({
         )}
       </div>
 
-      {channel && channelLabel && (
+      {channel && channelLabel && onToggleWhitelist && (
         <Button
           variant={whitelisted ? 'row-accent' : 'row'}
           disabled={busy}

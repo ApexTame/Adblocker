@@ -540,38 +540,6 @@ button {
   }
 }
 
-.ta-placeholder {
-  display: grid;
-  justify-items: center;
-  gap: 8px;
-  padding: 24px 18px;
-  text-align: center;
-
-  &-icon {
-    display: grid;
-    place-items: center;
-    width: 48px;
-    height: 48px;
-    border-radius: 12px;
-    border: 1px solid var(--ta-border);
-    background: var(--ta-surface-2);
-    margin-bottom: 2px;
-  }
-
-  h2 {
-    font-size: 14px;
-    font-weight: 650;
-    letter-spacing: -0.015em;
-  }
-
-  p {
-    font-size: 12px;
-    line-height: 1.5;
-    color: var(--ta-muted);
-    max-width: 26ch;
-  }
-}
-
 .ta-preview {
   &-stage {
     display: flex;

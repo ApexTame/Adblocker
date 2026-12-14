@@ -37,7 +37,7 @@ test('parseSettings preserves legacy storage and validates multi-platform flags'
   assert.deepEqual(
     parseSettings({ stream: true, display: false, indicator: true, whitelist: ['Demo'] }),
     {
-      platforms: { twitch: true, kick: true, peacock: false },
+      platforms: { twitch: true, kick: true, peacock: true },
       stream: true,
       display: false,
       indicator: true,
@@ -49,6 +49,11 @@ test('parseSettings preserves legacy storage and validates multi-platform flags'
         banners: true,
         indicator: false,
         whitelist: [],
+      },
+      peacock: {
+        vod: true,
+        live: true,
+        indicator: false,
       },
     },
   );
@@ -67,6 +72,11 @@ test('parseSettings preserves legacy storage and validates multi-platform flags'
         indicator: true,
         whitelist: ['Kick_Demo'],
       },
+      peacock: {
+        vod: true,
+        live: false,
+        indicator: true,
+      },
     }),
     {
       platforms: { twitch: false, kick: true, peacock: true },
@@ -81,6 +91,11 @@ test('parseSettings preserves legacy storage and validates multi-platform flags'
         banners: false,
         indicator: true,
         whitelist: ['kick_demo'],
+      },
+      peacock: {
+        vod: true,
+        live: false,
+        indicator: true,
       },
     },
   );
