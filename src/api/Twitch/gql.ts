@@ -66,7 +66,7 @@ const HEADER_ALIASES: Record<string, readonly string[]> = {
   'X-Device-Id': ['Device-ID'],
 };
 
-const DEVICE_ID_HEADERS = ['X-Device-Id', 'Device-ID'] as const;
+const DEVICE_ID_HEADERS = ['X-Device-Id', 'Device-ID', 'Client-Session-Id'] as const;
 const VOD_PATH = /^\/(?:videos\/\d+|[^/]+\/v\/\d+)/i;
 
 function mergeRequestHeaders(input: RequestInfo | URL, init?: RequestInit): Headers {
@@ -397,6 +397,9 @@ export async function fetchVodAccessToken(
 interface ArchiveLookupResponse {
   data?: {
     user?: {
+      stream?: {
+        archiveVideo?: { id?: string; status?: string } | null;
+      } | null;
       videos?: {
         edges?: Array<{ node?: { id?: string; status?: string } }>;
       };
@@ -413,6 +416,7 @@ export async function fetchLiveArchiveId(
   const query = `
     query {
       user(login: ${JSON.stringify(channel)}) {
+        stream { archiveVideo { id status } }
         videos(first: 1, type: ARCHIVE, sort: TIME) {
           edges { node { id status } }
         }
@@ -423,8 +427,12 @@ export async function fetchLiveArchiveId(
     .trim();
 
   const answer = (await postGql(request, { query }, captured, options)) as ArchiveLookupResponse;
-  const node = answer?.data?.user?.videos?.edges?.[0]?.node;
+  const streamArchive = answer?.data?.user?.stream?.archiveVideo;
+  if (streamArchive?.status === 'RECORDING' && streamArchive.id) {
+    return String(streamArchive.id);
+  }
 
+  const node = answer?.data?.user?.videos?.edges?.[0]?.node;
   if (node?.status === 'RECORDING' && node.id) {
     return String(node.id);
   }

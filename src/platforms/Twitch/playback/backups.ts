@@ -17,26 +17,35 @@ export interface BackupCandidate {
   anonymous?: boolean;
 }
 
-// Ordered strictly HD-first (authenticated + fresh anonymous HD sessions) before
-// low-resolution emergency fallbacks (PbP / autoplay), so HD is always preferred.
+// Ordered strictly HD-first with anonymous embed/console/mobile sessions ahead of authenticated
+// ones (since Twitch ties ad state to Authorization/session), before low-res fallbacks.
 const BACKUP_CANDIDATES: readonly BackupCandidate[] = [
+  { id: 'embed@web:anon', playerType: 'embed', platform: 'web', anonymous: true, hd: true },
+  { id: 'site@ps4:anon', playerType: 'site', platform: 'ps4', anonymous: true, hd: true },
+  { id: 'site@android:anon', playerType: 'site', platform: 'android', anonymous: true, hd: true },
+  { id: 'site@ios:anon', playerType: 'site', platform: 'ios', anonymous: true, hd: true },
+  { id: 'embed@web', playerType: 'embed', platform: 'web', hd: true },
   { id: 'site@android', playerType: 'site', platform: 'android', hd: true },
   { id: 'site@ios', playerType: 'site', platform: 'ios', hd: true },
-  { id: 'embed@web', playerType: 'embed', platform: 'web', hd: true },
-  { id: 'site@android:anon', playerType: 'site', platform: 'android', anonymous: true, hd: true },
-  { id: 'embed@web:anon', playerType: 'embed', platform: 'web', anonymous: true, hd: true },
-  { id: 'site@ios:anon', playerType: 'site', platform: 'ios', anonymous: true, hd: true },
-  { id: 'popout@web', playerType: 'popout', platform: 'web', hd: true },
+  { id: 'site@ps5:anon', playerType: 'site', platform: 'ps5', anonymous: true, hd: true },
   { id: 'popout@web:anon', playerType: 'popout', platform: 'web', anonymous: true, hd: true },
+  { id: 'popout@web', playerType: 'popout', platform: 'web', hd: true },
   { id: 'channel_home_live@web', playerType: 'channel_home_live', platform: 'web', hd: true },
   { id: 'picture-by-picture@web', playerType: 'picture-by-picture', platform: 'web', hd: false },
   { id: 'autoplay@android', playerType: 'autoplay', platform: 'android', hd: false },
+  {
+    id: 'autoplay@android:anon',
+    playerType: 'autoplay',
+    platform: 'android',
+    anonymous: true,
+    hd: false,
+  },
 ];
 
 const MASTER_TTL_MS = 10 * 60 * 1000;
 const ARCHIVE_TTL_MS = 15 * 60 * 1000;
 const ARCHIVE_MISS_TTL_MS = 2 * 60 * 1000;
-const COOLDOWN_MS = 4000;
+const COOLDOWN_MS = 10_000;
 const PROBE_WAVE_SIZE = 4;
 const HD_MIN_HEIGHT = 720;
 
@@ -258,14 +267,24 @@ export function createBackupPool({
     return task;
   }
 
+  function hasSessionHeaders(): boolean {
+    const headers = getHeaders();
+    return Boolean(
+      headers.Authorization ||
+      headers['X-Device-Id'] ||
+      headers['Device-ID'] ||
+      headers['Client-Session-Id'],
+    );
+  }
+
   function orderedCandidates(tier: BackupTier = 'all', ignoreCooldown = false): BackupCandidate[] {
     const now = Date.now();
-    const loggedIn = Boolean(getHeaders().Authorization);
+    const hasSession = hasSessionHeaders();
 
     const eligible = candidates.filter((candidate) => {
       if (tier === 'hd' && !candidate.hd) return false;
       if (tier === 'fallback' && candidate.hd) return false;
-      if (candidate.anonymous && !loggedIn) return false;
+      if (candidate.anonymous && !hasSession) return false;
 
       if (!ignoreCooldown) {
         const until = cooldowns.get(candidate.id);
@@ -285,19 +304,21 @@ export function createBackupPool({
   }
 
   function prewarmHd(): void {
-    const loggedIn = Boolean(getHeaders().Authorization);
-    const hdCandidates = candidates.filter((candidate) => candidate.hd);
+    const hasSession = hasSessionHeaders();
+    const hdCandidates = candidates.filter(
+      (candidate) => candidate.hd && (!candidate.anonymous || hasSession),
+    );
 
-    const primary = hdCandidates.find((candidate) => !candidate.anonymous);
+    const primary = hdCandidates[0];
     if (primary && !masters.has(primary.id)) {
       void loadMaster(primary).catch(() => {});
     }
 
-    // Also prewarm a second independent HD session (anonymous when logged in, else second HD type)
-    // so an ad on the primary account session still recovers immediately in HD.
-    const secondary = loggedIn
-      ? hdCandidates.find((candidate) => candidate.anonymous)
-      : hdCandidates.find((candidate) => candidate.id !== primary?.id && !candidate.anonymous);
+    // Also prewarm a second independent HD session so an ad on the primary session recovers immediately in HD.
+    const secondary =
+      hdCandidates.find(
+        (candidate) => candidate.id !== primary?.id && candidate.anonymous !== primary?.anonymous,
+      ) ?? hdCandidates[1];
 
     if (secondary && !masters.has(secondary.id)) {
       void loadMaster(secondary).catch(() => {});
@@ -334,12 +355,16 @@ export function createBackupPool({
       const list = orderedCandidates(tier, options.forceFresh);
       if (!list.length) return;
 
-      // Try highest-priority (or pinned) candidate alone first for minimal overhead.
-      const first = await tryCandidate(list[0]!, target, signal, options);
-      if (first || signal?.aborted) return first;
+      // Try a previously proven pinned candidate alone first; otherwise probe the first wave in parallel.
+      let startOffset = 0;
+      if (pinned && list[0]?.id === pinned) {
+        const first = await tryCandidate(list[0], target, signal, options);
+        if (first || signal?.aborted) return first;
+        startOffset = 1;
+      }
 
       // Probe remaining candidates in parallel waves, selecting the highest-quality HD match.
-      for (let offset = 1; offset < list.length; offset += PROBE_WAVE_SIZE) {
+      for (let offset = startOffset; offset < list.length; offset += PROBE_WAVE_SIZE) {
         if (signal?.aborted) return;
 
         const batch = list.slice(offset, offset + PROBE_WAVE_SIZE);

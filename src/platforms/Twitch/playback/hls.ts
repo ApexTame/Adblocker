@@ -1,4 +1,11 @@
-export { blankAdSegments, detectAds, hasAds, isCleanBackup, stripAdMarkers } from './hls/ads.ts';
+export {
+  blankAdSegments,
+  detectAds,
+  hasAds,
+  isCleanBackup,
+  stripAdMarkers,
+  type BlankUriRegistrar,
+} from './hls/ads.ts';
 export {
   closestVariant,
   isMediaHost,

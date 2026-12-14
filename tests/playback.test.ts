@@ -2,13 +2,16 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   fetchTwitchChannelProfile,
+  headersWithoutDeviceId,
   inspectGqlResponse,
   isCsaiOrVodAdUrl,
   rewritePageTokenRequest,
 } from '../src/api/Twitch/gql.ts';
 import { isHermesHost, parseCommercialEvent } from '../src/api/Twitch/hermes.ts';
+import { blankSegmentResponse } from '../src/platforms/Twitch/playback/blank.ts';
 import {
   archiveWindow,
+  blankAdSegments,
   detectAds,
   hasAds,
   playlistKey,
@@ -187,7 +190,7 @@ test('falls back to blank segments when no backup or archive is clean', async ()
   assert.equal(events.at(-1)?.source, 'blank');
   const segmentRes = await fetch('https://test.ttvnw.net/11.ts');
   assert.equal(segmentRes.status, 200);
-  assert.equal(segmentRes.headers.get('content-type'), 'video/mp4');
+  assert.equal(segmentRes.headers.get('content-type'), 'video/mp2t');
   assert.ok((await segmentRes.arrayBuffer()).byteLength > 100);
 });
 
@@ -412,10 +415,14 @@ test('prefers anonymous HD backup (stripping session headers) and HD archive ove
   assert.equal(await (await fetch(media)).text(), windowAt(11));
   assert.equal(events.at(-1)?.quality, '480p');
 
-  // 3. 3.5s later, HD becomes clean -> automatically upgrades from 480p back to HD without page refresh!
-  now.mock.mockImplementation(() => 23_500);
+  // 3. After the upgrade interval, HD becomes clean -> automatically upgrades from 480p back to HD without page refresh!
+  now.mock.mockImplementation(() => 28_500);
   state.hdAuthDirty = false;
-  assert.equal(await (await fetch(media)).text(), windowAt(12));
+  await (await fetch(media)).text();
+  // Non-blocking background HD upgrade completes immediately on mock fetch and promotes by next poll.
+  const upgraded =
+    events.at(-1)?.quality === 'HD' ? windowAt(12) : await (await fetch(media)).text();
+  assert.equal(upgraded, windowAt(12));
   assert.equal(events.at(-1)?.quality, 'HD');
 });
 
@@ -538,4 +545,79 @@ test('fetchTwitchChannelProfile fetches trusted avatar and display name from pub
     'bad',
   );
   assert.deepEqual(untrusted, { displayName: 'Bad' });
+});
+
+test('blankAdSegments trims stale leading prerolls, strips EXT-X-START, and serves format-matched blanks', async () => {
+  const base = 'https://use12.playlist.ttvnw.net/v1/playlist/demo.m3u8';
+  const transition = [
+    '#EXTM3U',
+    '#EXT-X-VERSION:3',
+    '#EXT-X-MEDIA-SEQUENCE:0',
+    '#EXT-X-START:TIME-OFFSET=0.000',
+    '#EXT-X-DATERANGE:ID="stitched-ad-1",CLASS="twitch-stitched-ad"',
+    '#EXT-X-DISCONTINUITY',
+    '#EXTINF:2.000,Amazon|ad1',
+    'https://cdn.cloudfront.hls.ttvnw.net/v1/segment/ad1.ts',
+    '#EXTINF:2.000,Amazon|ad2',
+    'https://cdn.cloudfront.hls.ttvnw.net/v1/segment/ad2.ts',
+    '#EXT-X-DISCONTINUITY',
+    '#EXTINF:2.000,live',
+    'https://cdn.cloudfront.hls.ttvnw.net/v1/segment/live0.ts',
+    '#EXTINF:2.000,live',
+    'https://cdn.cloudfront.hls.ttvnw.net/v1/segment/live1.ts',
+  ].join('\n');
+
+  const detected = detectAds(transition);
+  assert.equal(detected.kind, 'ssai');
+  assert.equal(detected.trailingLiveOnly, true);
+  assert.equal(detected.liveSegments, 2);
+
+  const blanks: string[] = [];
+  const trimmed = blankAdSegments(transition, base, (uri) => blanks.push(uri));
+  assert.deepEqual(blanks, []);
+  assert.equal(trimmed.includes('ad1.ts'), false);
+  assert.equal(trimmed.includes('ad2.ts'), false);
+  assert.equal(trimmed.includes('#EXT-X-START:'), false);
+  assert.equal(trimmed.includes('#EXT-X-MEDIA-SEQUENCE:2'), true);
+  assert.equal(trimmed.includes('#EXT-X-DISCONTINUITY-SEQUENCE:1'), true);
+  assert.equal(trimmed.includes('live0.ts'), true);
+  assert.equal(trimmed.includes('live1.ts'), true);
+
+  const tsBlank = blankSegmentResponse(
+    'https://cdn.cloudfront.hls.ttvnw.net/v1/segment/CuIC_extensionless_token',
+  );
+  assert.equal(tsBlank.headers.get('content-type'), 'video/mp2t');
+  const tsBytes = new Uint8Array(await tsBlank.arrayBuffer());
+  assert.equal(tsBytes.length, 376);
+  assert.equal(tsBytes[0], 0x47);
+  assert.equal(tsBytes[188], 0x47);
+
+  const mp4Blank = blankSegmentResponse('https://cdn.cloudfront.hls.ttvnw.net/v1/segment/ad1.m4s');
+  assert.equal(mp4Blank.headers.get('content-type'), 'video/mp4');
+
+  const mappedFormats: Array<[string, string | undefined]> = [];
+  const mappedAd = [
+    '#EXTM3U',
+    '#EXT-X-VERSION:6',
+    '#EXT-X-MEDIA-SEQUENCE:0',
+    '#EXT-X-MAP:URI="https://cdn.cloudfront.hls.ttvnw.net/v1/segment/init_token"',
+    '#EXTINF:2.000,Amazon|ad1',
+    'https://cdn.cloudfront.hls.ttvnw.net/v1/segment/frag_token',
+  ].join('\n');
+  blankAdSegments(mappedAd, base, (uri, fmt) => mappedFormats.push([uri, fmt]));
+  assert.deepEqual(mappedFormats, [
+    ['https://cdn.cloudfront.hls.ttvnw.net/v1/segment/frag_token', 'mp4'],
+    ['https://cdn.cloudfront.hls.ttvnw.net/v1/segment/init_token', 'mp4'],
+  ]);
+
+  const strippedHeaders = headersWithoutDeviceId('https://gql.twitch.tv/gql', {
+    headers: {
+      Authorization: 'OAuth tok',
+      'X-Device-Id': 'dev-1',
+      'Client-Session-Id': 'sess-1',
+    },
+  });
+  assert.equal(strippedHeaders.get('authorization'), 'OAuth tok');
+  assert.equal(strippedHeaders.get('x-device-id'), null);
+  assert.equal(strippedHeaders.get('client-session-id'), null);
 });

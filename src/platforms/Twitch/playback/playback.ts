@@ -95,7 +95,7 @@ export function filterPlaylists(
         channel,
         target,
         pool,
-        onBlankUri: (uri) => blanks.add(uri),
+        onBlankUri: (uri, format) => blanks.add(uri, format),
         onActivity,
       }),
     };
@@ -107,8 +107,9 @@ export function filterPlaylists(
   return async (input, init) => {
     const raw = input instanceof Request ? input.url : String(input);
 
-    if (blanks.has(raw)) {
-      return blankSegmentResponse();
+    const blankFormat = blanks.get(raw);
+    if (blankFormat) {
+      return blankSegmentResponse(raw, blankFormat);
     }
 
     if (isCsaiOrVodAdUrl(raw, getPathname())) {
