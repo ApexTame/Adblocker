@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  fetchTwitchChannelProfile,
   inspectGqlResponse,
   isCsaiOrVodAdUrl,
   rewritePageTokenRequest,
@@ -509,4 +510,32 @@ test('inspectGqlResponse extracts subscription status, display name, and trusted
     { channel: 'turbo_chan', subscribed: true },
     { channel: 'unsubbed', displayName: 'Unsubbed', subscribed: false },
   ]);
+});
+
+test('fetchTwitchChannelProfile fetches trusted avatar and display name from public GQL', async () => {
+  const avatar = 'https://static-cdn.jtvnw.net/jtv_user_pictures/silent-profile_image-70x70.png';
+  const profile = await fetchTwitchChannelProfile(async (_input, init) => {
+    const body = JSON.parse(String(init?.body ?? '{}')) as { query?: string };
+    assert.ok(body.query?.includes('user(login: "silent")'));
+    assert.equal(init?.credentials, 'omit');
+    return new Response(
+      JSON.stringify({ data: { user: { displayName: 'Silent', profileImageURL: avatar } } }),
+      { status: 200 },
+    );
+  }, 'Silent');
+  assert.deepEqual(profile, { avatar, displayName: 'Silent' });
+
+  const untrusted = await fetchTwitchChannelProfile(
+    async () =>
+      new Response(
+        JSON.stringify({
+          data: {
+            user: { displayName: 'Bad', profileImageURL: 'https://evil.example/avatar.png' },
+          },
+        }),
+        { status: 200 },
+      ),
+    'bad',
+  );
+  assert.deepEqual(untrusted, { displayName: 'Bad' });
 });

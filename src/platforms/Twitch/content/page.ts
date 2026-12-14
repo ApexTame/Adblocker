@@ -40,18 +40,38 @@ function currentChannelBypassed(): boolean {
   return Boolean(channel && isBypassed(channel));
 }
 
-function setBounded<T>(set: Set<T>, value: T, limit = 64): void {
+function setBounded<T>(set: Set<T>, value: T, limit = 128, pin?: T): void {
+  set.delete(value);
   set.add(value);
-  if (set.size > limit) {
-    set.delete(set.values().next().value!);
+  if (set.size <= limit) return;
+  for (const candidate of set) {
+    if (candidate !== pin && candidate !== value) {
+      set.delete(candidate);
+      if (set.size <= limit) break;
+    }
+  }
+}
+
+function mapBounded<K, V>(map: Map<K, V>, key: K, value: V, limit = 128, pin?: K): void {
+  map.delete(key);
+  map.set(key, value);
+  if (map.size <= limit) return;
+  for (const candidate of map.keys()) {
+    if (candidate !== pin && candidate !== key) {
+      map.delete(candidate);
+      if (map.size <= limit) break;
+    }
   }
 }
 
 function setSubscribed(channel: string, subscribed: boolean, notifyBridge = true): void {
   const had = subscribedChannels.has(channel);
-  if (subscribed === had) return;
+  if (subscribed === had) {
+    if (subscribed) setBounded(subscribedChannels, channel, 128, channelFromUrl(location.href));
+    return;
+  }
   if (subscribed) {
-    setBounded(subscribedChannels, channel);
+    setBounded(subscribedChannels, channel, 128, channelFromUrl(location.href));
     rewrittenChannels.delete(channel);
     if (activeCommercial?.channel === channel) clearCommercial(true);
     shield.report({ id: channel, state: 'idle' });
@@ -65,6 +85,7 @@ function setSubscribed(channel: string, subscribed: boolean, notifyBridge = true
 }
 
 function processGqlPayload(payload: unknown): void {
+  const activeChannel = channelFromUrl(location.href);
   for (const info of inspectGqlResponse(payload)) {
     if (info.avatar || info.displayName) {
       const prev = channelProfiles.get(info.channel);
@@ -74,11 +95,8 @@ function processGqlPayload(payload: unknown): void {
         ...(avatar ? { avatar } : {}),
         ...(displayName ? { displayName } : {}),
       };
+      mapBounded(channelProfiles, info.channel, next, 128, activeChannel);
       if (next.avatar !== prev?.avatar || next.displayName !== prev?.displayName) {
-        channelProfiles.set(info.channel, next);
-        if (channelProfiles.size > 64) {
-          channelProfiles.delete(channelProfiles.keys().next().value!);
-        }
         window.postMessage(
           { twitchAdblockerProfile: { channel: info.channel, ...next } },
           location.origin,
@@ -276,8 +294,9 @@ async function handleGqlFetch(
   const rewritten = rewritePageTokenRequest(text, isBypassed);
   if (!rewritten) return observeGqlResponse(await nativeFetch(input, init));
 
+  const activeChannel = channelFromUrl(location.href);
   for (const channel of rewritten.channels) {
-    setBounded(rewrittenChannels, channel, 32);
+    setBounded(rewrittenChannels, channel, 64, activeChannel);
   }
 
   const headers = headersWithoutDeviceId(input, init);

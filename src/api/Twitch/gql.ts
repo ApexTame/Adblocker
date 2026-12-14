@@ -430,6 +430,48 @@ export async function fetchLiveArchiveId(
   }
 }
 
+export interface TwitchChannelProfile {
+  avatar?: string;
+  displayName?: string;
+}
+
+interface ChannelProfileLookupResponse {
+  data?: {
+    user?: {
+      displayName?: unknown;
+      profileImageURL?: unknown;
+    } | null;
+  };
+}
+
+export async function fetchTwitchChannelProfile(
+  request: typeof fetch,
+  channel: string,
+  signal?: AbortSignal,
+): Promise<TwitchChannelProfile | undefined> {
+  const login = channel.trim().toLowerCase();
+  if (!CHANNEL_LOGIN.test(login)) return undefined;
+
+  const query = `query { user(login: ${JSON.stringify(login)}) { displayName profileImageURL(width: 70) } }`;
+  const answer = (await postGql(request, { query }, {}, { anonymous: true, signal })) as
+    ChannelProfileLookupResponse | undefined;
+  const user = answer?.data?.user;
+  if (!user || typeof user !== 'object') return undefined;
+
+  const avatar =
+    typeof user.profileImageURL === 'string' && isTrustedAvatarUrl(user.profileImageURL)
+      ? user.profileImageURL
+      : undefined;
+  const rawName = typeof user.displayName === 'string' ? user.displayName.trim() : '';
+  const displayName = rawName.length > 0 && rawName.length <= 50 ? rawName : undefined;
+
+  if (!avatar && !displayName) return undefined;
+  return {
+    ...(avatar ? { avatar } : {}),
+    ...(displayName ? { displayName } : {}),
+  };
+}
+
 export interface GqlChannelInfo {
   channel: string;
   avatar?: string;

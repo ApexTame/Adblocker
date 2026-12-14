@@ -1,3 +1,4 @@
+import { fetchTwitchChannelProfile, type TwitchChannelProfile } from '../../../api/Twitch/gql.ts';
 import { api } from '../../../shared/api.ts';
 import { readSettings, type Settings } from '../../../shared/settings.ts';
 import { isActivity, isAdBlockedEvent, type BlockSource } from '../../../shared/types.ts';
@@ -11,11 +12,6 @@ interface ChannelStats {
   backups: number;
 }
 
-interface ChannelProfile {
-  avatar?: string;
-  displayName?: string;
-}
-
 function fresh(channel?: string): ChannelStats {
   return { channel, state: 'ready', source: undefined, blocked: 0, backups: 0 };
 }
@@ -24,7 +20,60 @@ let stats: ChannelStats = fresh(channelFromUrl(location.href));
 let settings: Settings | undefined;
 
 const subscribedChannels = new Set<string>();
-const gqlProfiles = new Map<string, ChannelProfile>();
+const gqlProfiles = new Map<string, TwitchChannelProfile>();
+const profileRequests = new Map<string, Promise<TwitchChannelProfile | undefined>>();
+
+function cacheProfile(channel: string, profile: TwitchChannelProfile): void {
+  const prev = gqlProfiles.get(channel);
+  const avatar = profile.avatar ?? prev?.avatar;
+  const displayName = profile.displayName ?? prev?.displayName;
+  const merged: TwitchChannelProfile = {
+    ...(avatar ? { avatar } : {}),
+    ...(displayName ? { displayName } : {}),
+  };
+  gqlProfiles.delete(channel);
+  gqlProfiles.set(channel, merged);
+  if (gqlProfiles.size <= 128) return;
+  for (const candidate of gqlProfiles.keys()) {
+    if (candidate !== stats.channel && candidate !== channel) {
+      gqlProfiles.delete(candidate);
+      if (gqlProfiles.size <= 128) break;
+    }
+  }
+}
+
+function addSubscribed(channel: string): void {
+  subscribedChannels.delete(channel);
+  subscribedChannels.add(channel);
+  if (subscribedChannels.size <= 128) return;
+  for (const candidate of subscribedChannels) {
+    if (candidate !== stats.channel && candidate !== channel) {
+      subscribedChannels.delete(candidate);
+      if (subscribedChannels.size <= 128) break;
+    }
+  }
+}
+
+function fetchProfile(channel: string): Promise<TwitchChannelProfile | undefined> {
+  const cached = gqlProfiles.get(channel);
+  if (cached?.avatar && cached.displayName) return Promise.resolve(cached);
+
+  const pending = profileRequests.get(channel);
+  if (pending) return pending;
+
+  const request = fetchTwitchChannelProfile(fetch, channel, AbortSignal.timeout(2_500))
+    .then((profile) => {
+      if (profile) cacheProfile(channel, profile);
+      return profile;
+    })
+    .catch(() => undefined)
+    .finally(() => {
+      profileRequests.delete(channel);
+    });
+
+  profileRequests.set(channel, request);
+  return request;
+}
 
 function isSubscribed(channel?: string): boolean {
   return Boolean(channel && subscribedChannels.has(channel));
@@ -55,6 +104,9 @@ function syncChannel() {
     stats = fresh(channel);
     reportBadge(0);
   }
+  if (channel && !gqlProfiles.get(channel)?.avatar) {
+    void fetchProfile(channel);
+  }
   return channel;
 }
 
@@ -66,7 +118,7 @@ function detectDomSubscribed(channel?: string): boolean {
     '[data-a-target="manage-sub-button"], [data-a-target="resub-button"]',
   );
   if (manageBtn && manageBtn.getClientRects().length > 0) {
-    subscribedChannels.add(channel);
+    addSubscribed(channel);
     stats.state = 'ready';
     stats.source = undefined;
     reportBadge(0);
@@ -121,24 +173,20 @@ window.addEventListener('message', (event) => {
     /^\w{1,25}$/.test(profile.channel)
   ) {
     const channel = profile.channel.toLowerCase();
-    const prev = gqlProfiles.get(channel);
     const avatar =
       typeof profile.avatar === 'string' && isTrustedAvatarUrl(profile.avatar)
         ? profile.avatar
-        : prev?.avatar;
+        : undefined;
     const displayName =
       typeof profile.displayName === 'string' &&
       profile.displayName.trim().length > 0 &&
       profile.displayName.trim().length <= 50
         ? profile.displayName.trim()
-        : prev?.displayName;
-    gqlProfiles.set(channel, {
+        : undefined;
+    cacheProfile(channel, {
       ...(avatar ? { avatar } : {}),
       ...(displayName ? { displayName } : {}),
     });
-    if (gqlProfiles.size > 64) {
-      gqlProfiles.delete(gqlProfiles.keys().next().value!);
-    }
     return;
   }
 
@@ -152,10 +200,7 @@ window.addEventListener('message', (event) => {
   ) {
     const channel = subStatus.channel.toLowerCase();
     if (subStatus.subscribed) {
-      subscribedChannels.add(channel);
-      if (subscribedChannels.size > 64) {
-        subscribedChannels.delete(subscribedChannels.values().next().value!);
-      }
+      addSubscribed(channel);
       if (stats.channel === channel) {
         stats.state = 'ready';
         stats.source = undefined;
@@ -204,7 +249,7 @@ window.addEventListener('message', (event) => {
   }
 });
 
-function readChannelProfile(channel?: string): ChannelProfile {
+function readChannelProfile(channel?: string): TwitchChannelProfile {
   if (!channel) return {};
 
   const cached = gqlProfiles.get(channel);
@@ -267,10 +312,17 @@ function readChannelProfile(channel?: string): ChannelProfile {
     }
   }
 
-  return {
+  const profile: TwitchChannelProfile = {
     ...(avatar ? { avatar } : {}),
     ...(displayName ? { displayName } : {}),
   };
+  if (
+    (profile.avatar && profile.avatar !== cached?.avatar) ||
+    (profile.displayName && profile.displayName !== cached?.displayName)
+  ) {
+    cacheProfile(channel, profile);
+  }
+  return profile;
 }
 
 api.runtime.onMessage.addListener((message, sender, reply) => {
@@ -283,5 +335,12 @@ api.runtime.onMessage.addListener((message, sender, reply) => {
   const adPlaying = Boolean(
     !subscribed && countdown?.textContent?.trim() && countdown.getClientRects().length,
   );
-  reply({ ...stats, adPlaying, subscribed, ...readChannelProfile(channel) });
+  const profile = readChannelProfile(channel);
+  if (channel && !profile.avatar) {
+    void fetchProfile(channel).then(() => {
+      reply({ ...stats, adPlaying, subscribed, ...readChannelProfile(channel) });
+    });
+    return true;
+  }
+  reply({ ...stats, adPlaying, subscribed, ...profile });
 });

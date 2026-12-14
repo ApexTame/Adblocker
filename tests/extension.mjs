@@ -194,6 +194,20 @@ await context.route('https://**/*', async (route) => {
         };
       }
     }
+    if (typeof body.query === 'string' && body.query.includes('profileImageURL')) {
+      const isSilent = body.query.includes('"silent"');
+      return serve(
+        JSON.stringify({
+          data: {
+            user: {
+              displayName: isSilent ? 'Silent' : 'demo',
+              profileImageURL: isSilent ? silentAvatarUrl : avatarUrl,
+            },
+          },
+        }),
+        'application/json',
+      );
+    }
     if (typeof body.query === 'string' && body.query.includes('videos(')) {
       return serve(
         JSON.stringify({ data: { user: { videos: { edges: [] } } } }),
@@ -828,6 +842,27 @@ try {
     return tabs[0]?.id;
   });
   assert.ok(typeof subTabId === 'number');
+  // Flood >130 other channel profiles & subs (simulating long sidebar GQL sessions); active channel must stay pinned.
+  await subPage.evaluate(() => {
+    for (let i = 0; i < 140; i++) {
+      globalThis.postMessage(
+        {
+          twitchAdblockerProfile: {
+            channel: 'other_' + i,
+            avatar: 'https://static-cdn.jtvnw.net/jtv_user_pictures/other_' + i + '.png',
+            displayName: 'Other' + i,
+          },
+        },
+        globalThis.location.origin,
+      );
+      globalThis.postMessage(
+        { twitchAdblockerSubStatus: { channel: 'sub_' + i, subscribed: true } },
+        globalThis.location.origin,
+      );
+    }
+  });
+  await delay(100);
+
   const subCounters = await worker.evaluate(
     (tabId) => chrome.tabs.sendMessage(tabId, { type: 'counters' }, { frameId: 0 }),
     subTabId,
