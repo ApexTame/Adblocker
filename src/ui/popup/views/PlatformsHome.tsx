@@ -5,7 +5,7 @@ import { ReloadNotice } from '../../components/ReloadNotice.tsx';
 import { BrandMark } from '../../elements/BrandMark.tsx';
 import { Icon } from '../../elements/Icon.tsx';
 
-const GITHUB_URL = 'https://github.com/ApexTame/Adblocker';
+const GITHUB_URL = 'https://github.com/ApexTame/StreamAdblocker';
 
 interface PlatformsHomeProps {
   settings: Settings;
