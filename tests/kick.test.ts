@@ -119,7 +119,43 @@ test('createLiveAdSource resolves clean live-video.net masters and rejects dirty
   assert.equal(await resolveDirty('demo', new AbortController().signal), undefined);
 });
 
-test('createVodAdSource derives clean master.m3u8 from VOD thumbnail URLs', async () => {
+test('rewriteKickAds marks CloudFront MediaTailor VOD ad segments while preserving stream.kick.com content', () => {
+  const source =
+    'https://d26yk4zpyhjeeq.cloudfront.net/v1/manifest/abc123/production-kick-vod/sess-1/0.m3u8';
+  const playlist = [
+    '#EXTM3U',
+    '#EXT-X-VERSION:3',
+    '#EXT-X-PLAYLIST-TYPE:EVENT',
+    '#EXT-X-DISCONTINUITY',
+    '#EXTINF:2.0,',
+    '../../../../segment/abc123/production-kick-vod/sess-1/0/0',
+    '#EXTINF:2.0,',
+    '../../../../segment/abc123/production-kick-vod/sess-1/0/1',
+    '#EXT-X-DISCONTINUITY',
+    '#EXTINF:12.5,',
+    'https://stream.kick.com/0ad6/ivs/v1/1962/chan/2026/12/13/media/hls/1080p60/0.ts',
+  ].join('\n');
+
+  const result = rewriteKickAds(playlist, source, KICK_AD_DOMAINS);
+  assert.equal(result.segments.length, 2);
+  assert.equal(
+    result.segments[0]?.id,
+    'd26yk4zpyhjeeq.cloudfront.net/v1/segment/abc123/production-kick-vod/sess-1/0/0',
+  );
+  assert.ok(result.playlist.includes('#EXT-X-VERSION:8'));
+  assert.ok(
+    result.playlist.includes(
+      '#EXT-X-GAP\n../../../../segment/abc123/production-kick-vod/sess-1/0/0',
+    ),
+  );
+  assert.ok(
+    !result.playlist.includes(
+      '#EXT-X-GAP\nhttps://stream.kick.com/0ad6/ivs/v1/1962/chan/2026/12/13/media/hls/1080p60/0.ts',
+    ),
+  );
+});
+
+test('createVodAdSource derives clean master.m3u8 from VOD thumbnail, DVR, or MediaTailor manifest URLs', async () => {
   const derivedMaster = 'https://stream.kick.com/ivs/v1/999/2026/media/hls/master.m3u8';
   const resolveVod = createVodAdSource(async (input) => {
     assert.equal(String(input), derivedMaster);
@@ -128,12 +164,52 @@ test('createVodAdSource derives clean master.m3u8 from VOD thumbnail URLs', asyn
     });
   });
 
-  const url = await resolveVod(
+  const result = await resolveVod(
     'demo',
     { video_id: 'vid-1' },
     { thumbnail: 'https://stream.kick.com/ivs/v1/999/2026/media/thumbnails/thumb0.jpg' },
     'vid-1',
     new AbortController().signal,
   );
-  assert.equal(url, derivedMaster);
+  assert.equal(result?.address, derivedMaster);
+
+  const manifestUrl = 'https://web.kick.com/api/v1/stream/manifest.m3u8?init=tok';
+  const variantUrl =
+    'https://d26yk4zpyhjeeq.cloudfront.net/v1/manifest/abc123/production-kick-vod/sess-1/0.m3u8';
+  const endedMaster = 'https://stream.kick.com/0ad6/ivs/v1/999/2026/media/hls/master.m3u8';
+  const resolveEndedVod = createVodAdSource(async (input) => {
+    const href = String(input);
+    if (href === manifestUrl) {
+      return new Response(`#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=5000000\n${variantUrl}`, {
+        status: 200,
+      });
+    }
+    if (href === variantUrl) {
+      return new Response(
+        [
+          '#EXTM3U',
+          '#EXT-X-VERSION:3',
+          '#EXTINF:2.0,',
+          '../../../../segment/abc123/production-kick-vod/sess-1/0/0',
+          '#EXTINF:12.5,',
+          'https://stream.kick.com/0ad6/ivs/v1/999/2026/media/hls/1080p60/0.ts',
+        ].join('\n'),
+        { status: 200 },
+      );
+    }
+    assert.equal(href, endedMaster);
+    return new Response('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=5000000\n1080p.m3u8', {
+      status: 200,
+    });
+  });
+
+  const endedResult = await resolveEndedVod(
+    'demo',
+    { video_id: 'vid-2' },
+    { thumbnail: '', vod: manifestUrl },
+    'vid-2',
+    new AbortController().signal,
+  );
+  assert.equal(endedResult?.address, endedMaster);
+  assert.equal(endedResult?.inspectedSegments?.length, 1);
 });

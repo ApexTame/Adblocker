@@ -7,7 +7,6 @@ export interface PlaybackInterceptorOptions {
   policy: (channel: string) => KickPolicy;
   signal: () => AbortSignal;
   onSegments: (kind: 'live' | 'vod', channel: string, segments: BlockedAdSegment[]) => void;
-  onRewrite?: (kind: 'live' | 'vod', channel: string) => void;
 }
 
 const AD_SDK_KEYS = ['ima_sdk', 'google_ads_sdk', 'pal_sdk'] as const;
@@ -111,21 +110,28 @@ export function installKickPlaybackInterceptor(
         // Never apply one channel's policy to another player's playback response.
         if (!channel || channel !== routeChannel) return response;
 
-        const kind = session.video_stream_status;
+        const kind =
+          route.kind === 'vod' && typeof playback.vod === 'string' && playback.vod
+            ? 'vod'
+            : session.video_stream_status;
         if (kind !== 'live' && kind !== 'vod') return response;
         if (!options.policy(channel)[kind]) return response;
 
         // Resolve clean media before disabling SSAI/IMA so failed lookups leave Kick's native playback intact.
-        const cleanSource =
-          kind === 'live'
-            ? (await (prefetchedLive ?? resolveLiveSource(channel, rewriteSignal)))?.address
-            : await resolveVodSource(
+        const vodResult =
+          kind === 'vod'
+            ? await resolveVodSource(
                 channel,
                 session,
                 playback,
                 route.kind === 'vod' ? route.videoId : undefined,
                 rewriteSignal,
-              );
+              )
+            : undefined;
+        const cleanSource =
+          kind === 'live'
+            ? (await (prefetchedLive ?? resolveLiveSource(channel, rewriteSignal)))?.address
+            : vodResult?.address;
 
         if (
           !cleanSource ||
@@ -146,30 +152,32 @@ export function installKickPlaybackInterceptor(
         const nextJson = JSON.stringify(envelope);
         if (nextJson === originalJson) return response;
 
-        options.onRewrite?.(kind, channel);
-
         if (
           kind === 'vod' &&
           typeof previousSource === 'string' &&
           previousSource !== cleanSource
         ) {
           // Count only confirmed ad segments present in the replaced manifest, not disabled SDK flags.
-          const inspectSignal = AbortSignal.any([
-            activeSignal,
-            AbortSignal.timeout(VOD_SEGMENT_INSPECT_TIMEOUT_MS),
-            ...(callerSignal ? [callerSignal] : []),
-          ]);
-          inspectVodAdSegments(previousSource, nativeFetch, inspectSignal)
-            .then((segments) => {
-              if (
-                !activeSignal.aborted &&
-                requestPath === page.location.pathname &&
-                options.policy(channel).vod
-              ) {
-                options.onSegments('vod', channel, segments);
-              }
-            })
-            .catch(() => undefined);
+          if (vodResult?.inspectedSegments !== undefined) {
+            options.onSegments('vod', channel, vodResult.inspectedSegments);
+          } else {
+            const inspectSignal = AbortSignal.any([
+              activeSignal,
+              AbortSignal.timeout(VOD_SEGMENT_INSPECT_TIMEOUT_MS),
+              ...(callerSignal ? [callerSignal] : []),
+            ]);
+            inspectVodAdSegments(previousSource, nativeFetch, inspectSignal)
+              .then((segments) => {
+                if (
+                  !activeSignal.aborted &&
+                  requestPath === page.location.pathname &&
+                  options.policy(channel).vod
+                ) {
+                  options.onSegments('vod', channel, segments);
+                }
+              })
+              .catch(() => undefined);
+          }
         }
 
         return replaceResponseBody(response, nextJson, 'application/json');

@@ -75,7 +75,9 @@ if (initConfig) {
   const isVodPlaylistUrl = (url: URL): boolean =>
     /^production-kick-vod[.-]/u.test(url.hostname) ||
     url.hostname === 'stream.kick.com' ||
-    (url.hostname === 'web.kick.com' && url.pathname === '/api/v1/stream/manifest.m3u8');
+    (url.hostname === 'web.kick.com' && url.pathname === '/api/v1/stream/manifest.m3u8') ||
+    (url.hostname.endsWith('.cloudfront.net') &&
+      /^\/v1\/(?:master|manifest)\/[^/]+\/production-kick-vod/u.test(url.pathname));
 
   const isValidSettings = (value: unknown): value is KickWorkerSettings => {
     if (!value || typeof value !== 'object') return false;

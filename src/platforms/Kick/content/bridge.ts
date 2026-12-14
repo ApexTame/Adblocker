@@ -1,7 +1,13 @@
+import { fetchKickChannel } from '../../../api/Kick/channel.ts';
 import { api } from '../../../shared/api.ts';
 import { readSettings, type Settings } from '../../../shared/settings.ts';
 import { isActivity, type BlockSource } from '../../../shared/types.ts';
 import { isTrustedKickAvatarUrl, kickChannelFromUrl } from '../channel.ts';
+
+interface KickChannelProfile {
+  avatar?: string;
+  displayName?: string;
+}
 
 interface KickChannelStats {
   channel: string | undefined;
@@ -17,6 +23,43 @@ function fresh(channel?: string): KickChannelStats {
 let stats: KickChannelStats = fresh(kickChannelFromUrl(location.href));
 let settings: Settings | undefined;
 let idleTimer: number | undefined;
+const channelProfiles = new Map<string, KickChannelProfile>();
+const profileRequests = new Map<string, Promise<KickChannelProfile | undefined>>();
+
+function cacheProfile(channel: string, profile: KickChannelProfile): void {
+  channelProfiles.set(channel, profile);
+  if (channelProfiles.size > 64) {
+    const oldest = channelProfiles.keys().next().value;
+    if (oldest !== undefined) channelProfiles.delete(oldest);
+  }
+}
+
+function fetchProfile(channel: string): Promise<KickChannelProfile | undefined> {
+  const cached = channelProfiles.get(channel);
+  if (cached) return Promise.resolve(cached);
+
+  const pending = profileRequests.get(channel);
+  if (pending) return pending;
+
+  const request = fetchKickChannel(channel, AbortSignal.timeout(2_500))
+    .then((data) => {
+      const rawAvatar = data.user?.profile_pic?.trim();
+      const rawName = data.user?.username?.trim();
+      const profile: KickChannelProfile = {
+        ...(rawAvatar && isTrustedKickAvatarUrl(rawAvatar) ? { avatar: rawAvatar } : {}),
+        ...(rawName && rawName.length <= 100 ? { displayName: rawName } : {}),
+      };
+      cacheProfile(channel, profile);
+      return profile;
+    })
+    .catch(() => undefined)
+    .finally(() => {
+      profileRequests.delete(channel);
+    });
+
+  profileRequests.set(channel, request);
+  return request;
+}
 
 function reportBadge(delta = 0): void {
   try {
@@ -42,6 +85,9 @@ function syncChannel(): string | undefined {
     idleTimer = undefined;
     stats = fresh(channel);
     reportBadge(0);
+  }
+  if (channel && !channelProfiles.has(channel)) {
+    void fetchProfile(channel);
   }
   return channel;
 }
@@ -128,39 +174,44 @@ window.addEventListener('message', (event) => {
   }
 });
 
-function readKickChannelProfile(channel?: string): { avatar?: string; displayName?: string } {
+function readKickChannelProfile(channel?: string): KickChannelProfile {
   if (!channel) return {};
 
-  let avatar: string | undefined;
-  const candidates = document.querySelectorAll<HTMLImageElement>(
-    [
-      'img[src*="files.kick.com/images/user/"][src*="profile_image"]',
-      `a[href="/${channel}" i] img[src*="files.kick.com"]`,
-      `img[alt="${channel}" i][src*="files.kick.com"]`,
-    ].join(', '),
-  );
-  for (const img of candidates) {
-    if (isTrustedKickAvatarUrl(img.src)) {
-      avatar = img.src;
-      break;
+  const cached = channelProfiles.get(channel);
+  let avatar = cached?.avatar;
+  let displayName = cached?.displayName;
+
+  if (!avatar) {
+    const candidates = document.querySelectorAll<HTMLImageElement>(
+      [
+        `a[href="/${channel}" i] img[src*="files.kick.com"]`,
+        `img[alt="${channel}" i][src*="files.kick.com"]`,
+      ].join(', '),
+    );
+    for (const img of candidates) {
+      if (isTrustedKickAvatarUrl(img.src)) {
+        avatar = img.src;
+        break;
+      }
     }
   }
 
   if (!avatar) {
     const ogImage = document.querySelector<HTMLMetaElement>('meta[property="og:image"]')?.content;
-    if (ogImage && isTrustedKickAvatarUrl(ogImage)) {
+    if (ogImage && ogImage.includes('/images/user/') && isTrustedKickAvatarUrl(ogImage)) {
       avatar = ogImage;
     }
   }
 
-  let displayName: string | undefined;
-  for (const heading of document.querySelectorAll<HTMLElement>(
-    '#channel-username, [data-testid="channel-username"], main h1',
-  )) {
-    const text = heading.textContent?.trim();
-    if (text && text.toLowerCase() === channel) {
-      displayName = text;
-      break;
+  if (!displayName) {
+    for (const heading of document.querySelectorAll<HTMLElement>(
+      '#channel-username, [data-testid="channel-username"], main h1',
+    )) {
+      const text = heading.textContent?.trim();
+      if (text && text.toLowerCase() === channel) {
+        displayName = text;
+        break;
+      }
     }
   }
 
@@ -173,5 +224,12 @@ function readKickChannelProfile(channel?: string): { avatar?: string; displayNam
 api.runtime.onMessage.addListener((message, sender, reply) => {
   if (sender.id !== api.runtime.id || message?.type !== 'counters') return;
   const channel = syncChannel();
-  reply({ ...stats, backups: 0, adPlaying: false, ...readKickChannelProfile(channel) });
+  const profile = readKickChannelProfile(channel);
+  if (channel && !profile.avatar && !channelProfiles.has(channel)) {
+    void fetchProfile(channel).then(() => {
+      reply({ ...stats, backups: 0, adPlaying: false, ...readKickChannelProfile(channel) });
+    });
+    return true;
+  }
+  reply({ ...stats, backups: 0, adPlaying: false, ...profile });
 });

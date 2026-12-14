@@ -6,6 +6,10 @@ export interface KickChannelResponse {
   livestream?: {
     session_title?: string;
   } | null;
+  user?: {
+    username?: string | null;
+    profile_pic?: string | null;
+  } | null;
 }
 
 export async function fetchKickChannel(

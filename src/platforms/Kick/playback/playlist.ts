@@ -21,6 +21,9 @@ export function rewriteKickAds(
   const lines = body.replace(/\r\n?/gu, '\n').split('\n');
   const isAdHost = (url: URL): boolean =>
     adDomains.some((domain) => url.hostname === domain || url.hostname.endsWith(`.${domain}`));
+  const isMediaTailorAdSegment = (url: URL): boolean =>
+    url.hostname.endsWith('.cloudfront.net') &&
+    /^\/(?:v1\/segment\/[^/]+\/production-kick-vod|tm\/)/u.test(url.pathname);
 
   interface MediaEntry {
     startLine: number;
@@ -60,6 +63,15 @@ export function rewriteKickAds(
     }
   } catch {
     return unchanged;
+  }
+
+  // Kick VODs delivered via AWS MediaTailor mix CloudFront SSAI ad segments with stream.kick.com content.
+  if (entries.some((entry) => entry.url.hostname === 'stream.kick.com')) {
+    for (const entry of entries) {
+      if (!entry.isAd && isMediaTailorAdSegment(entry.url)) {
+        entry.isAd = true;
+      }
+    }
   }
 
   if (!entries.length || !entries.some((entry) => entry.isAd)) return unchanged;

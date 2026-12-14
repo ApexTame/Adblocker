@@ -47,7 +47,7 @@ await context.route('https://**/*', async (route) => {
   }
   if (url === 'https://kick.com/streamer') {
     return serve(
-      '<div id="channel-username">streamer</div><div class="kick-player" style="width:800px;height:450px"><video id="video-player"></video></div>',
+      '<header><img src="https://files.kick.com/images/user/1/profile_image/viewer.webp" alt="Viewer" /></header><div id="channel-username">streamer</div><div class="kick-player" style="width:800px;height:450px"><video id="video-player"></video></div>',
       'text/html',
     );
   }
@@ -58,6 +58,10 @@ await context.route('https://**/*', async (route) => {
         user_id: 20,
         slug: 'streamer',
         playback_url: 'https://test.us-west-2.playback.live-video.net/api/video/v1/streamer.m3u8',
+        user: {
+          username: 'Streamer',
+          profile_pic: 'https://files.kick.com/images/user/20/profile_image/streamer.webp',
+        },
         livestream: { session_title: 'Live' },
       }),
       'application/json',
@@ -608,6 +612,30 @@ try {
   assert.equal(kickPlayback.video_player.ima_sdk.initiate_sdk, false);
   assert.equal(kickPlayback.playback_url.imasdk, '');
 
+  const kickTabId = await worker.evaluate(async () => {
+    const tabs = await chrome.tabs.query({ url: 'https://kick.com/*' });
+    return tabs[0]?.id;
+  });
+  assert.ok(typeof kickTabId === 'number');
+
+  // Clean live /playback rewrite must NOT falsely report "Blocking ads", and must fetch the streamer's real avatar (not the navbar viewer avatar).
+  await delay(300);
+  const kickIdleStatus = await worker.evaluate(
+    (tabId) => chrome.tabs.sendMessage(tabId, { type: 'counters' }, { frameId: 0 }),
+    kickTabId,
+  );
+  assert.equal(kickIdleStatus.state, 'ready');
+  assert.equal(kickIdleStatus.blocked, 0);
+  assert.equal(
+    kickIdleStatus.avatar,
+    'https://files.kick.com/images/user/20/profile_image/streamer.webp',
+  );
+  assert.equal(kickIdleStatus.displayName, 'Streamer');
+  assert.equal(
+    await worker.evaluate((tabId) => chrome.action.getBadgeText({ tabId }), kickTabId),
+    '',
+  );
+
   const kickVodFiltered = await kickPage.evaluate(async () => {
     const player = new Worker('https://player.live-video.net/amazon-ivs-worker.js');
     try {
@@ -627,11 +655,6 @@ try {
   assert.equal(kickVodFiltered.includes('doubleclick.net'), false);
   assert.equal(kickVodFiltered.includes('clean0.ts'), true);
 
-  const kickTabId = await worker.evaluate(async () => {
-    const tabs = await chrome.tabs.query({ url: 'https://kick.com/*' });
-    return tabs[0]?.id;
-  });
-  assert.ok(typeof kickTabId === 'number');
   let kickBadge = '';
   for (let i = 0; i < 20; i++) {
     kickBadge = await worker.evaluate((tabId) => chrome.action.getBadgeText({ tabId }), kickTabId);

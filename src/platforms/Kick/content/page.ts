@@ -13,6 +13,7 @@ import {
   type KickWorkerSettings,
 } from '../playback/types.ts';
 import { startKickNativeBlocker } from '../player/nativeBlocker.ts';
+import { watchReactComponents } from '../player/reactHook.ts';
 
 declare const KICK_WORKER_SOURCE: string;
 
@@ -222,18 +223,30 @@ installKickPlaybackInterceptor(window, {
   onSegments: (kind, channel, segments) => {
     if (segments.length > 0) reportBlocked(kind, channel);
   },
-  onRewrite: (kind, channel) => {
-    if (kind === 'live') reportBlocked('live', channel);
-  },
 });
 
 syncNativeBlocker();
+
+// Resynchronize reused IVS workers whenever Kick mounts a new video player across SPA navigations.
+const stopPlayerSync = watchReactComponents<Record<string, unknown>, null>({
+  document: window.document,
+  prop: 'id',
+  identify: (fiber) =>
+    fiber.type === 'video' && fiber.memoizedProps?.id === 'video-player'
+      ? { key: `${location.pathname}${location.search}`, data: null }
+      : null,
+  hook: () => {
+    syncWorkers();
+    return () => undefined;
+  },
+});
 
 window.addEventListener('pageshow', syncWorkers);
 window.addEventListener('popstate', syncWorkers);
 window.navigation?.addEventListener('currententrychange', syncWorkers);
 window.addEventListener('pagehide', () => {
   cancellation.abort();
+  stopPlayerSync();
   nativeBlocker?.dispose();
   nativeBlocker = undefined;
   shield.clear();
