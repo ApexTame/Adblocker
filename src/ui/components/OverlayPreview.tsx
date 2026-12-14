@@ -3,7 +3,7 @@ import { Card } from '../elements/Card.tsx';
 import { Icon } from '../elements/Icon.tsx';
 import { BlockingBadge } from './BlockingBadge.tsx';
 
-export function OverlayPreview() {
+export function OverlayPreview({ live = true }: { live?: boolean }) {
   const [seconds, setSeconds] = useState(0);
 
   useEffect(() => {
@@ -22,11 +22,15 @@ export function OverlayPreview() {
           <BlockingBadge seconds={seconds} />
         </div>
         <div className="ta-preview-chrome" aria-hidden="true">
-          <span className="ta-preview-live">
-            <span className="ta-preview-live-dot" />
-            LIVE
-          </span>
-          <span className="ta-preview-quality">1080p60</span>
+          {live ? (
+            <span className="ta-preview-live">
+              <span className="ta-preview-live-dot" />
+              LIVE
+            </span>
+          ) : (
+            <span className="ta-preview-live">PLAYING</span>
+          )}
+          <span className="ta-preview-quality">{live ? '1080p60' : '1080p'}</span>
           <span className="ta-preview-vol">
             <Icon name="volume" size={13} />
           </span>

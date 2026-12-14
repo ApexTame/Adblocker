@@ -6,7 +6,7 @@ import {
   formatStatCount,
   formatTime,
 } from '../src/shared/format.ts';
-import { parseSettings } from '../src/shared/settings.ts';
+import { parsePlatformTotals, parseSettings } from '../src/shared/settings.ts';
 
 test('formatBadgeCount formats toolbar counts compactly', () => {
   assert.equal(formatBadgeCount(0), '');
@@ -109,4 +109,22 @@ test('parseSettings preserves legacy storage and validates multi-platform flags'
     }),
     undefined,
   );
+});
+
+test('parsePlatformTotals keeps Twitch, Kick, and Peacock counts separate and migrates legacy total', () => {
+  assert.deepEqual(parsePlatformTotals(undefined, 71), {
+    twitch: 71,
+    kick: 0,
+    peacock: 0,
+  });
+  assert.deepEqual(parsePlatformTotals({ twitch: 71, kick: 4, peacock: 2 }, 999), {
+    twitch: 71,
+    kick: 4,
+    peacock: 2,
+  });
+  assert.deepEqual(parsePlatformTotals({ twitch: -3, kick: 2.9, peacock: 'bad' }, 5), {
+    twitch: 0,
+    kick: 2,
+    peacock: 0,
+  });
 });

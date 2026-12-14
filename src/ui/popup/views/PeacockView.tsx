@@ -47,10 +47,11 @@ export function PeacockView({
       <PlatformHeader platform={peacockPlatform} paused={!active} status={status} onBack={onBack} />
 
       {preview ? (
-        <OverlayPreview />
+        <OverlayPreview live={false} />
       ) : (
         <ChannelCard
           platformName="Peacock"
+          idleLabel="No active video"
           hasTab={Boolean(tab)}
           channel={channel}
           status={status}
@@ -62,8 +63,8 @@ export function PeacockView({
       <Card label="Peacock protection options" heading="Protection">
         <SettingRow
           icon={<Icon name="vod" />}
-          title="VOD ads"
-          description="Pre-rolls, mid-rolls & pause ads on shows and movies"
+          title="Shows & Movies"
+          description="Pre-rolls, mid-rolls & pause ads"
         >
           <Switch
             id="peacock-vod"
@@ -74,7 +75,7 @@ export function PeacockView({
         </SettingRow>
         <SettingRow
           icon={<Icon name="stream" />}
-          title="Live & Sports ads"
+          title="Live & Sports"
           description="Pre-rolls & ads on live channels"
         >
           <Switch
@@ -87,7 +88,9 @@ export function PeacockView({
         <SettingRow
           icon={<Icon name="shield" />}
           title="Adblocker notification"
-          description={active ? 'Show notice on player during ads' : 'Enable VOD or live ads first'}
+          description={
+            active ? 'Show notice on player during ads' : 'Enable Shows & Movies or Live ads first'
+          }
         >
           <Switch
             id="peacock-indicator"

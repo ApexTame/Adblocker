@@ -59,7 +59,31 @@ const defaults: Settings = {
   peacock: DEFAULT_PEACOCK,
 };
 
+export type PlatformTotals = Record<PlatformId, number>;
+
 const TOTAL_BLOCKED_KEY = 'totalBlocked';
+const BLOCKED_BY_PLATFORM_KEY = 'blockedByPlatform';
+
+function sanitizeCount(raw: unknown): number {
+  return typeof raw === 'number' && Number.isFinite(raw) && raw >= 0 ? Math.floor(raw) : 0;
+}
+
+export function parsePlatformTotals(raw: unknown, legacyTotal?: unknown): PlatformTotals {
+  if (typeof raw === 'object' && raw !== null) {
+    const candidate = raw as Record<string, unknown>;
+    return {
+      twitch: sanitizeCount(candidate.twitch),
+      kick: sanitizeCount(candidate.kick),
+      peacock: sanitizeCount(candidate.peacock),
+    };
+  }
+  // Legacy single totalBlocked only tracked Twitch before Kick and Peacock were added.
+  return {
+    twitch: sanitizeCount(legacyTotal),
+    kick: 0,
+    peacock: 0,
+  };
+}
 
 function parsePlatforms(value: unknown): PlatformFlags | undefined {
   if (value === undefined) return { ...DEFAULT_PLATFORMS };
@@ -160,13 +184,16 @@ export async function readSettings(): Promise<Settings> {
   );
 }
 
-export async function readTotalBlocked(): Promise<number> {
-  const values = await api.storage.local.get({ [TOTAL_BLOCKED_KEY]: 0 });
-  const raw = values[TOTAL_BLOCKED_KEY];
-  return typeof raw === 'number' && Number.isFinite(raw) && raw >= 0 ? Math.floor(raw) : 0;
+export async function readPlatformTotals(): Promise<PlatformTotals> {
+  const values = await api.storage.local.get({
+    [BLOCKED_BY_PLATFORM_KEY]: undefined,
+    [TOTAL_BLOCKED_KEY]: 0,
+  });
+  return parsePlatformTotals(values[BLOCKED_BY_PLATFORM_KEY], values[TOTAL_BLOCKED_KEY]);
 }
 
-export async function writeTotalBlocked(count: number): Promise<void> {
-  const safe = Math.max(0, Math.floor(count));
-  await api.storage.local.set({ [TOTAL_BLOCKED_KEY]: safe });
+export async function writePlatformTotal(platform: PlatformId, count: number): Promise<void> {
+  const totals = await readPlatformTotals();
+  totals[platform] = Math.max(0, Math.floor(count));
+  await api.storage.local.set({ [BLOCKED_BY_PLATFORM_KEY]: totals });
 }

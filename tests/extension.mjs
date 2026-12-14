@@ -340,15 +340,19 @@ try {
   assert.equal(await popup.locator('#platform-kick').isChecked(), true);
   assert.equal(await popup.locator('#platform-peacock').isChecked(), true);
 
-  // Clicking enabled Peacock opens the Peacock settings view and navigates back cleanly.
+  // Clicking enabled Peacock opens the Peacock settings view with Peacock-native wording and separate 0 total.
   await popup.getByRole('button', { name: 'Open Peacock settings' }).click();
   await popup.getByRole('heading', { name: 'Peacock', level: 1 }).waitFor();
-  await popup.getByText('Live & Sports ads').waitFor();
+  await popup.getByText('No active video').waitFor();
+  await popup.getByText('0 ads blocked total').waitFor();
+  await popup.getByText('Shows & Movies').waitFor();
+  await popup.getByText('Live & Sports').waitFor();
   await popup.getByRole('button', { name: 'Back to platforms' }).click();
 
-  // Clicking enabled Kick opens the Kick settings view and navigates back cleanly.
+  // Clicking enabled Kick opens the Kick settings view with its own separate 0 total.
   await popup.getByRole('button', { name: 'Open Kick settings' }).click();
   await popup.getByRole('heading', { name: 'Kick', level: 1 }).waitFor();
+  await popup.getByText('0 ads blocked total').waitFor();
   await popup.getByText('End-of-stream ads').waitFor();
   await popup.getByRole('button', { name: 'Back to platforms' }).click();
 

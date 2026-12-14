@@ -14,11 +14,12 @@ import {
   isTwitchUrl,
 } from '../platforms/Twitch/channel.ts';
 import { api } from '../shared/api.ts';
+import type { PlatformId } from '../shared/platforms.ts';
 import {
   parseSettings,
+  readPlatformTotals,
   readSettings,
-  readTotalBlocked,
-  writeTotalBlocked,
+  writePlatformTotal,
   type Settings,
 } from '../shared/settings.ts';
 import type { ProtectionState, TabStatus } from '../shared/types.ts';
@@ -124,14 +125,14 @@ function refresh(settings?: Settings) {
 }
 
 let totalQueue = Promise.resolve();
-function addTotalBlocked(delta: number) {
+function addTotalBlocked(platform: PlatformId, delta: number) {
   if (!Number.isInteger(delta) || delta <= 0) return;
   const clamped = Math.min(delta, 50);
   totalQueue = totalQueue
     .catch(() => {})
     .then(async () => {
-      const current = await readTotalBlocked();
-      await writeTotalBlocked(current + clamped);
+      const totals = await readPlatformTotals();
+      await writePlatformTotal(platform, totals[platform] + clamped);
     });
 }
 
@@ -177,14 +178,15 @@ async function syncBadgesForSettings(settings: Settings) {
 }
 
 async function tabStatus(tabId: number): Promise<TabStatus> {
-  const [settings, tab, totalBlocked] = await Promise.all([
+  const [settings, tab, totals] = await Promise.all([
     readSettings(),
     api.tabs.get(tabId),
-    readTotalBlocked(),
+    readPlatformTotals(),
   ]);
   const url = tab.url ?? '';
   const kick = isKickUrl(url);
   const peacock = isPeacockUrl(url);
+  const platform: PlatformId = kick ? 'kick' : peacock ? 'peacock' : 'twitch';
   const channel = kick
     ? kickChannelFromUrl(url)
     : peacock
@@ -235,7 +237,7 @@ async function tabStatus(tabId: number): Promise<TabStatus> {
     adPlaying: current?.adPlaying === true,
     blocked,
     backups: typeof current?.backups === 'number' ? current.backups : 0,
-    totalBlocked,
+    totalBlocked: totals[platform],
     avatar,
     displayName,
   };
@@ -280,7 +282,8 @@ api.runtime.onMessage.addListener((message, sender, reply) => {
     const rawState = message.state === 'blocking' ? 'blocking' : 'ready';
     const tabId = sender.tab.id;
     const url = sender.tab.url ?? sender.url ?? '';
-    addTotalBlocked(delta);
+    const platform: PlatformId = isKickUrl(url) ? 'kick' : isPeacockUrl(url) ? 'peacock' : 'twitch';
+    addTotalBlocked(platform, delta);
     void readSettings().then((settings) => {
       let effectiveState: ProtectionState = rawState;
       if (isKickUrl(url)) {
@@ -320,7 +323,7 @@ api.runtime.onMessage.addListener((message, sender, reply) => {
   }
 
   if (message.type === 'total') {
-    readTotalBlocked().then(reply, () => reply(0));
+    readPlatformTotals().then(reply, () => reply({ twitch: 0, kick: 0, peacock: 0 }));
     return true;
   }
 

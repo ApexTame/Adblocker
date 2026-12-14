@@ -10,7 +10,7 @@ export function Popup() {
   const {
     settings,
     tab,
-    totalBlocked,
+    totals,
     busy,
     error,
     changedPlatform,
@@ -38,7 +38,7 @@ export function Popup() {
       <TwitchView
         settings={settings}
         tab={tab?.platform === 'twitch' ? tab : undefined}
-        totalBlocked={totalBlocked}
+        totalBlocked={totals.twitch}
         busy={busy}
         error={error}
         changed={changedPlatform === 'twitch'}
@@ -54,7 +54,7 @@ export function Popup() {
       <KickView
         settings={settings}
         tab={tab?.platform === 'kick' ? tab : undefined}
-        totalBlocked={totalBlocked}
+        totalBlocked={totals.kick}
         busy={busy}
         error={error}
         changed={changedPlatform === 'kick'}
@@ -70,7 +70,7 @@ export function Popup() {
       <PeacockView
         settings={settings}
         tab={tab?.platform === 'peacock' ? tab : undefined}
-        totalBlocked={totalBlocked}
+        totalBlocked={totals.peacock}
         busy={busy}
         error={error}
         changed={changedPlatform === 'peacock'}

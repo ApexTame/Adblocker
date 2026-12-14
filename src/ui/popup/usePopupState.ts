@@ -5,10 +5,11 @@ import { channelFromUrl, isTwitchUrl } from '../../platforms/Twitch/channel.ts';
 import { api } from '../../shared/api.ts';
 import type { PlatformId } from '../../shared/platforms.ts';
 import {
+  readPlatformTotals,
   readSettings,
-  readTotalBlocked,
   type KickSettings,
   type PeacockSettings,
+  type PlatformTotals,
   type Settings,
 } from '../../shared/settings.ts';
 import type { TabStatus } from '../../shared/types.ts';
@@ -20,9 +21,11 @@ export interface ActiveTab {
   status?: TabStatus | undefined;
 }
 
+const EMPTY_TOTALS: PlatformTotals = { twitch: 0, kick: 0, peacock: 0 };
+
 function useActiveTab(settings?: Settings) {
   const [tab, setTab] = useState<ActiveTab>();
-  const [totalBlocked, setTotalBlocked] = useState(0);
+  const [totals, setTotals] = useState<PlatformTotals>(EMPTY_TOTALS);
 
   useEffect(() => {
     if (!settings) return;
@@ -31,9 +34,13 @@ function useActiveTab(settings?: Settings) {
 
     async function refresh() {
       let current: ActiveTab | undefined;
-      let total: number;
+      let nextTotals: PlatformTotals;
       try {
-        const [active] = await api.tabs.query({ active: true, currentWindow: true });
+        const [[active], storedTotals] = await Promise.all([
+          api.tabs.query({ active: true, currentWindow: true }),
+          readPlatformTotals(),
+        ]);
+        nextTotals = { ...storedTotals };
         const url = active?.url ?? '';
         const platform: PlatformId | undefined = isTwitchUrl(url)
           ? 'twitch'
@@ -58,16 +65,16 @@ function useActiveTab(settings?: Settings) {
                   : peacockAssetFromUrl(url),
             status,
           };
-          total = status?.totalBlocked ?? (await readTotalBlocked());
-        } else {
-          total = await readTotalBlocked();
+          if (status?.totalBlocked !== undefined) {
+            nextTotals[platform] = status.totalBlocked;
+          }
         }
       } catch {
-        total = await readTotalBlocked().catch(() => 0);
+        nextTotals = await readPlatformTotals().catch(() => EMPTY_TOTALS);
       }
       if (closed) return;
       setTab(current);
-      setTotalBlocked(total);
+      setTotals(nextTotals);
       timer = window.setTimeout(refresh, 2000);
     }
 
@@ -78,7 +85,7 @@ function useActiveTab(settings?: Settings) {
     };
   }, [settings]);
 
-  return { tab, totalBlocked };
+  return { tab, totals };
 }
 
 export function usePopupState() {
@@ -86,7 +93,7 @@ export function usePopupState() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [changedPlatform, setChangedPlatform] = useState<PlatformId>();
-  const { tab, totalBlocked } = useActiveTab(settings);
+  const { tab, totals } = useActiveTab(settings);
 
   useEffect(() => {
     readSettings().then(setSettings, () => setError('Could not load settings.'));
@@ -172,7 +179,7 @@ export function usePopupState() {
   return {
     settings,
     tab,
-    totalBlocked,
+    totals,
     busy,
     error,
     changedPlatform,
