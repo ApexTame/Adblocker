@@ -12,7 +12,8 @@ export async function updateTabBadge(
   state: ProtectionState = 'ready',
 ): Promise<void> {
   if (!api.action) return;
-  const shouldHide = state === 'off' || state === 'whitelisted' || blocked <= 0;
+  const shouldHide =
+    state === 'off' || state === 'whitelisted' || state === 'subscribed' || blocked <= 0;
   const text = shouldHide ? '' : formatBadgeCount(blocked);
   try {
     await api.action.setBadgeText({ tabId, text });

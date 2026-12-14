@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { isCsaiOrVodAdUrl, rewritePageTokenRequest } from '../src/api/Twitch/gql.ts';
+import {
+  inspectGqlResponse,
+  isCsaiOrVodAdUrl,
+  rewritePageTokenRequest,
+} from '../src/api/Twitch/gql.ts';
 import { isHermesHost, parseCommercialEvent } from '../src/api/Twitch/hermes.ts';
 import {
   archiveWindow,
@@ -464,4 +468,45 @@ test('parseCommercialEvent extracts Hermes/PubSub ad break durations and ignores
     undefined,
   );
   assert.equal(parseCommercialEvent('not-json'), undefined);
+});
+
+test('inspectGqlResponse extracts subscription status, display name, and trusted avatars from GQL payloads', () => {
+  const silentAvatar =
+    'https://static-cdn.jtvnw.net/user-default-pictures-uv/silent-profile_image-70x70.png';
+  const batch = [
+    {
+      data: {
+        user: {
+          login: 'silent',
+          displayName: 'Silent',
+          profileImageURL: silentAvatar,
+          self: { subscriptionBenefit: { id: 'sub-1', tier: '1000' } },
+        },
+      },
+    },
+    {
+      data: {
+        streamPlaybackAccessToken: {
+          value: JSON.stringify({ channel: 'turbo_chan', hide_ads: true }),
+          signature: 'sig',
+        },
+      },
+    },
+    {
+      data: {
+        user: {
+          login: 'unsubbed',
+          displayName: 'Unsubbed',
+          profileImageURL: 'https://evil.example/avatar.png',
+          self: { subscriptionBenefit: null },
+        },
+      },
+    },
+  ];
+
+  assert.deepEqual(inspectGqlResponse(batch), [
+    { channel: 'silent', avatar: silentAvatar, displayName: 'Silent', subscribed: true },
+    { channel: 'turbo_chan', subscribed: true },
+    { channel: 'unsubbed', displayName: 'Unsubbed', subscribed: false },
+  ]);
 });

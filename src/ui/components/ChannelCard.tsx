@@ -42,23 +42,27 @@ export function ChannelCard({
 }: ChannelCardProps) {
   const [failedAvatar, setFailedAvatar] = useState<string>();
 
-  const chip = whitelisted
-    ? { state: 'whitelisted', label: 'Whitelisted' }
-    : status?.adPlaying
-      ? { state: 'alert', label: 'Ad playing' }
-      : status?.state === 'off'
-        ? { state: 'off', label: 'Video off' }
-        : status?.state === 'blocking'
-          ? {
-              state: 'blocking',
-              label: status.source ? sourceLabels[status.source] : 'Blocking ads',
-            }
-          : undefined;
+  const subscribed = status?.state === 'subscribed';
+  const chip = subscribed
+    ? { state: 'subscribed', label: 'Subscribed' }
+    : whitelisted
+      ? { state: 'whitelisted', label: 'Whitelisted' }
+      : status?.adPlaying
+        ? { state: 'alert', label: 'Ad playing' }
+        : status?.state === 'off'
+          ? { state: 'off', label: 'Video off' }
+          : status?.state === 'blocking'
+            ? {
+                state: 'blocking',
+                label: status.source ? sourceLabels[status.source] : 'Blocking ads',
+              }
+            : undefined;
 
   const channelLabel = channel ? formatChannelName(status?.displayName ?? channel) : undefined;
   const avatar = status?.avatar && status.avatar !== failedAvatar ? status.avatar : undefined;
   const count = hasTab ? (status?.blocked ?? 0) : totalBlocked;
   const countLabel = count === 1 ? '1 ad blocked' : `${formatStatCount(count)} ads blocked`;
+  const subtitle = subscribed ? 'Adblocker disabled' : hasTab ? countLabel : `${countLabel} total`;
 
   return (
     <Card label="Channel protection">
@@ -72,6 +76,7 @@ export function ChannelCard({
                 alt=""
                 width="34"
                 height="34"
+                referrerPolicy="no-referrer"
                 onError={() => setFailedAvatar(avatar)}
               />
             ) : (
@@ -81,7 +86,7 @@ export function ChannelCard({
             ))}
           <div className="ta-channel-meta">
             <h2 title={channelLabel}>{channelLabel || (hasTab ? platformName : idleLabel)}</h2>
-            <span className="ta-channel-sub">{hasTab ? countLabel : `${countLabel} total`}</span>
+            <span className="ta-channel-sub">{subtitle}</span>
           </div>
         </div>
         {chip && (
@@ -91,7 +96,7 @@ export function ChannelCard({
         )}
       </div>
 
-      {channel && channelLabel && onToggleWhitelist && (
+      {channel && channelLabel && onToggleWhitelist && !subscribed && (
         <Button
           variant={whitelisted ? 'row-accent' : 'row'}
           disabled={busy}

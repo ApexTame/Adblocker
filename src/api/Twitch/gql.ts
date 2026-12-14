@@ -1,3 +1,5 @@
+import { isTrustedAvatarUrl } from '../../platforms/Twitch/channel.ts';
+
 export const GQL_URL = 'https://gql.twitch.tv/gql';
 const CLIENT_ID = 'kimne78kx3ncx6brgo4mv6wki5h1ko';
 
@@ -426,4 +428,108 @@ export async function fetchLiveArchiveId(
   if (node?.status === 'RECORDING' && node.id) {
     return String(node.id);
   }
+}
+
+export interface GqlChannelInfo {
+  channel: string;
+  avatar?: string;
+  displayName?: string;
+  subscribed?: boolean;
+}
+
+const CHANNEL_LOGIN = /^\w{1,25}$/;
+
+function mergeChannelInfo(
+  map: Map<string, GqlChannelInfo>,
+  channel: string,
+  patch: Partial<Omit<GqlChannelInfo, 'channel'>>,
+): void {
+  const existing = map.get(channel) ?? { channel };
+  if (patch.avatar && !existing.avatar) existing.avatar = patch.avatar;
+  if (patch.displayName && !existing.displayName) existing.displayName = patch.displayName;
+  if (patch.subscribed === true) {
+    existing.subscribed = true;
+  } else if (patch.subscribed === false && existing.subscribed === undefined) {
+    existing.subscribed = false;
+  }
+  map.set(channel, existing);
+}
+
+function inspectTokenPayload(raw: unknown, out: Map<string, GqlChannelInfo>): void {
+  if (typeof raw !== 'string' || !raw) return;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return;
+  }
+  if (!parsed || typeof parsed !== 'object') return;
+  const token = parsed as { channel?: unknown; hide_ads?: unknown };
+  if (typeof token.channel !== 'string' || !CHANNEL_LOGIN.test(token.channel)) return;
+  if (typeof token.hide_ads === 'boolean') {
+    mergeChannelInfo(out, token.channel.toLowerCase(), { subscribed: token.hide_ads });
+  }
+}
+
+function walkGqlNode(node: unknown, out: Map<string, GqlChannelInfo>, depth: number): void {
+  if (depth > 6 || !node || typeof node !== 'object') return;
+  if (Array.isArray(node)) {
+    for (const item of node) walkGqlNode(item, out, depth + 1);
+    return;
+  }
+
+  const record = node as Record<string, unknown>;
+
+  if (record.streamPlaybackAccessToken && typeof record.streamPlaybackAccessToken === 'object') {
+    const pat = record.streamPlaybackAccessToken as { value?: unknown };
+    inspectTokenPayload(pat.value, out);
+  }
+
+  if (typeof record.login === 'string' && CHANNEL_LOGIN.test(record.login)) {
+    const channel = record.login.toLowerCase();
+    const patch: Partial<Omit<GqlChannelInfo, 'channel'>> = {};
+
+    if (typeof record.profileImageURL === 'string' && isTrustedAvatarUrl(record.profileImageURL)) {
+      patch.avatar = record.profileImageURL;
+    }
+    if (typeof record.displayName === 'string') {
+      const trimmed = record.displayName.trim();
+      if (trimmed.length > 0 && trimmed.length <= 50) {
+        patch.displayName = trimmed;
+      }
+    }
+    if (record.self && typeof record.self === 'object' && 'subscriptionBenefit' in record.self) {
+      const benefit = (record.self as { subscriptionBenefit?: unknown }).subscriptionBenefit;
+      patch.subscribed = Boolean(benefit && typeof benefit === 'object');
+    }
+
+    if (
+      patch.avatar !== undefined ||
+      patch.displayName !== undefined ||
+      patch.subscribed !== undefined
+    ) {
+      mergeChannelInfo(out, channel, patch);
+    }
+  }
+
+  for (const key of [
+    'data',
+    'user',
+    'channel',
+    'channelOwner',
+    'broadcaster',
+    'owner',
+    'video',
+    'stream',
+  ]) {
+    if (key in record) {
+      walkGqlNode(record[key], out, depth + 1);
+    }
+  }
+}
+
+export function inspectGqlResponse(payload: unknown): GqlChannelInfo[] {
+  const found = new Map<string, GqlChannelInfo>();
+  walkGqlNode(payload, found, 0);
+  return [...found.values()];
 }

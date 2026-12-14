@@ -2,6 +2,7 @@ import {
   extractGqlHeaders,
   GQL_URL,
   headersWithoutDeviceId,
+  inspectGqlResponse,
   isCsaiOrVodAdUrl,
   rewritePageTokenRequest,
   type GqlHeaders,
@@ -19,6 +20,8 @@ const catalog: Catalog = new Map();
 const capturedHeaders: GqlHeaders = {};
 const workers = new Set<Worker>();
 const rewrittenChannels = new Set<string>();
+const subscribedChannels = new Set<string>();
+const channelProfiles = new Map<string, { avatar?: string; displayName?: string }>();
 const shield = createAdShield({
   currentId: () => channelFromUrl(location.href),
   ttlMs: 12_000,
@@ -27,6 +30,67 @@ const shield = createAdShield({
 
 let whitelist = new Set<string>();
 let activeCommercial: { channel: string; heartbeat: number; endTimer: number } | undefined;
+
+function isBypassed(channel: string): boolean {
+  return whitelist.has(channel) || subscribedChannels.has(channel);
+}
+
+function currentChannelBypassed(): boolean {
+  const channel = channelFromUrl(location.href);
+  return Boolean(channel && isBypassed(channel));
+}
+
+function setBounded<T>(set: Set<T>, value: T, limit = 64): void {
+  set.add(value);
+  if (set.size > limit) {
+    set.delete(set.values().next().value!);
+  }
+}
+
+function setSubscribed(channel: string, subscribed: boolean, notifyBridge = true): void {
+  const had = subscribedChannels.has(channel);
+  if (subscribed === had) return;
+  if (subscribed) {
+    setBounded(subscribedChannels, channel);
+    rewrittenChannels.delete(channel);
+    if (activeCommercial?.channel === channel) clearCommercial(true);
+    shield.report({ id: channel, state: 'idle' });
+  } else {
+    subscribedChannels.delete(channel);
+  }
+  broadcastState();
+  if (notifyBridge) {
+    window.postMessage({ twitchAdblockerSubStatus: { channel, subscribed } }, location.origin);
+  }
+}
+
+function processGqlPayload(payload: unknown): void {
+  for (const info of inspectGqlResponse(payload)) {
+    if (info.avatar || info.displayName) {
+      const prev = channelProfiles.get(info.channel);
+      const avatar = info.avatar ?? prev?.avatar;
+      const displayName = info.displayName ?? prev?.displayName;
+      const next = {
+        ...(avatar ? { avatar } : {}),
+        ...(displayName ? { displayName } : {}),
+      };
+      if (next.avatar !== prev?.avatar || next.displayName !== prev?.displayName) {
+        channelProfiles.set(info.channel, next);
+        if (channelProfiles.size > 64) {
+          channelProfiles.delete(channelProfiles.keys().next().value!);
+        }
+        window.postMessage(
+          { twitchAdblockerProfile: { channel: info.channel, ...next } },
+          location.origin,
+        );
+      }
+    }
+
+    if (typeof info.subscribed === 'boolean') {
+      setSubscribed(info.channel, info.subscribed);
+    }
+  }
+}
 
 startGapJumper();
 
@@ -42,7 +106,7 @@ function clearCommercial(emitIdle = false): void {
 function startCommercial(channel: string, durationSec: number): void {
   clearCommercial(false);
   const pulse = () => {
-    if (channelFromUrl(location.href) !== channel || whitelist.has(channel)) {
+    if (channelFromUrl(location.href) !== channel || isBypassed(channel)) {
       clearCommercial(true);
       return;
     }
@@ -84,7 +148,7 @@ function postWorkerState(worker: Worker, message: object): void {
 function broadcastState(target?: Worker): void {
   const message = {
     twitchAdblockerState: {
-      whitelist: [...whitelist],
+      whitelist: [...new Set([...whitelist, ...subscribedChannels])],
       gqlHeaders: { ...capturedHeaders },
     },
   };
@@ -130,6 +194,18 @@ async function readBodyText(
 window.addEventListener('message', (event) => {
   if (event.source !== window || event.origin !== location.origin || !event.data) return;
 
+  const domSub = event.data.twitchAdblockerDomSub;
+  if (
+    domSub &&
+    typeof domSub === 'object' &&
+    typeof domSub.channel === 'string' &&
+    /^\w{1,25}$/.test(domSub.channel) &&
+    typeof domSub.subscribed === 'boolean'
+  ) {
+    setSubscribed(domSub.channel.toLowerCase(), domSub.subscribed, false);
+    return;
+  }
+
   const incoming = event.data.twitchAdblockerSettings;
   if (!incoming || typeof incoming !== 'object') return;
 
@@ -141,7 +217,7 @@ window.addEventListener('message', (event) => {
     whitelist = new Set(
       incoming.whitelist.filter((item: unknown): item is string => typeof item === 'string'),
     );
-    if (activeCommercial && whitelist.has(activeCommercial.channel)) {
+    if (activeCommercial && isBypassed(activeCommercial.channel)) {
       clearCommercial(true);
     }
     broadcastState();
@@ -154,12 +230,21 @@ const nativeFetch = window.fetch.bind(window);
 
 const playlistFetch = filterPlaylists(nativeFetch, {
   catalog,
-  isWhitelisted: (channel) => whitelist.has(channel),
+  isWhitelisted: isBypassed,
   getGqlHeaders: () => capturedHeaders,
   getPathname: () => location.pathname,
   onActivity: reportActivity,
   onAdBlocked: reportAdBlocked,
 });
+
+function observeGqlResponse(response: Response): Response {
+  void response
+    .clone()
+    .json()
+    .then(processGqlPayload)
+    .catch(() => {});
+  return response;
+}
 
 async function handleGqlFetch(
   parsed: URL,
@@ -186,30 +271,27 @@ async function handleGqlFetch(
 
   mergeCapturedHeaders(extractGqlHeaders(input, init));
   const text = await readBodyText(input, init);
-  if (!text) return nativeFetch(input, init);
+  if (!text) return observeGqlResponse(await nativeFetch(input, init));
 
-  const rewritten = rewritePageTokenRequest(text, (channel) => whitelist.has(channel));
-  if (!rewritten) return nativeFetch(input, init);
+  const rewritten = rewritePageTokenRequest(text, isBypassed);
+  if (!rewritten) return observeGqlResponse(await nativeFetch(input, init));
 
   for (const channel of rewritten.channels) {
-    rewrittenChannels.add(channel);
-    if (rewrittenChannels.size > 32) {
-      rewrittenChannels.delete(rewrittenChannels.values().next().value!);
-    }
+    setBounded(rewrittenChannels, channel, 32);
   }
 
   const headers = headersWithoutDeviceId(input, init);
-  if (input instanceof Request) {
-    return nativeFetch(new Request(input, { ...init, headers, body: rewritten.body }));
-  }
-
-  return nativeFetch(input, { ...init, headers, body: rewritten.body });
+  const response =
+    input instanceof Request
+      ? await nativeFetch(new Request(input, { ...init, headers, body: rewritten.body }))
+      : await nativeFetch(input, { ...init, headers, body: rewritten.body });
+  return observeGqlResponse(response);
 }
 
 window.fetch = async (input, init) => {
   const raw = input instanceof Request ? input.url : String(input);
 
-  if (isCsaiOrVodAdUrl(raw, location.pathname)) {
+  if (isCsaiOrVodAdUrl(raw, location.pathname) && !currentChannelBypassed()) {
     reportAdBlocked('csai');
     return new Response('', { status: 200 });
   }
@@ -234,7 +316,7 @@ XMLHttpRequest.prototype.open = function (
   username?: string | null,
   password?: string | null,
 ) {
-  if (isCsaiOrVodAdUrl(String(url), location.pathname)) {
+  if (isCsaiOrVodAdUrl(String(url), location.pathname) && !currentChannelBypassed()) {
     blockedXhrs.add(this);
   } else {
     blockedXhrs.delete(this);
@@ -384,7 +466,7 @@ window.WebSocket = new Proxy(window.WebSocket, {
         const commercial = parseCommercialEvent(event.data);
         if (!commercial) return;
         const channel = channelFromUrl(location.href);
-        if (!channel || whitelist.has(channel) || !rewrittenChannels.has(channel)) return;
+        if (!channel || isBypassed(channel) || !rewrittenChannels.has(channel)) return;
         startCommercial(channel, commercial.durationSec);
       });
     }

@@ -1,7 +1,7 @@
 export type BlockSource =
   'backup' | 'archive' | 'blank' | 'csai' | 'embed' | 'live' | 'vod' | 'endStream' | 'banners';
 
-export type ProtectionState = 'off' | 'ready' | 'blocking' | 'whitelisted';
+export type ProtectionState = 'off' | 'ready' | 'blocking' | 'whitelisted' | 'subscribed';
 
 export interface Activity {
   id: string;

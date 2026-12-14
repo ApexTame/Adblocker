@@ -11,6 +11,11 @@ interface ChannelStats {
   backups: number;
 }
 
+interface ChannelProfile {
+  avatar?: string;
+  displayName?: string;
+}
+
 function fresh(channel?: string): ChannelStats {
   return { channel, state: 'ready', source: undefined, blocked: 0, backups: 0 };
 }
@@ -18,14 +23,23 @@ function fresh(channel?: string): ChannelStats {
 let stats: ChannelStats = fresh(channelFromUrl(location.href));
 let settings: Settings | undefined;
 
+const subscribedChannels = new Set<string>();
+const gqlProfiles = new Map<string, ChannelProfile>();
+
+function isSubscribed(channel?: string): boolean {
+  return Boolean(channel && subscribedChannels.has(channel));
+}
+
 function reportBadge(delta = 0) {
+  const subscribed = isSubscribed(stats.channel);
   try {
     void api.runtime
       .sendMessage({
         type: 'badge',
-        blocked: stats.blocked,
-        delta,
-        state: stats.state,
+        blocked: subscribed ? 0 : stats.blocked,
+        delta: subscribed ? 0 : delta,
+        state: subscribed ? 'subscribed' : stats.state,
+        subscribed,
       })
       .catch(() => {});
   } catch {
@@ -42,6 +56,24 @@ function syncChannel() {
     reportBadge(0);
   }
   return channel;
+}
+
+function detectDomSubscribed(channel?: string): boolean {
+  if (!channel) return false;
+  if (subscribedChannels.has(channel)) return true;
+  // Twitch renders manage-sub / resub controls only when the viewer holds an active sub.
+  const manageBtn = document.querySelector(
+    '[data-a-target="manage-sub-button"], [data-a-target="resub-button"]',
+  );
+  if (manageBtn && manageBtn.getClientRects().length > 0) {
+    subscribedChannels.add(channel);
+    stats.state = 'ready';
+    stats.source = undefined;
+    reportBadge(0);
+    window.postMessage({ twitchAdblockerDomSub: { channel, subscribed: true } }, location.origin);
+    return true;
+  }
+  return false;
 }
 
 function pushSettings() {
@@ -81,8 +113,64 @@ window.addEventListener('message', (event) => {
     return;
   }
 
+  const profile = event.data.twitchAdblockerProfile;
+  if (
+    profile &&
+    typeof profile === 'object' &&
+    typeof profile.channel === 'string' &&
+    /^\w{1,25}$/.test(profile.channel)
+  ) {
+    const channel = profile.channel.toLowerCase();
+    const prev = gqlProfiles.get(channel);
+    const avatar =
+      typeof profile.avatar === 'string' && isTrustedAvatarUrl(profile.avatar)
+        ? profile.avatar
+        : prev?.avatar;
+    const displayName =
+      typeof profile.displayName === 'string' &&
+      profile.displayName.trim().length > 0 &&
+      profile.displayName.trim().length <= 50
+        ? profile.displayName.trim()
+        : prev?.displayName;
+    gqlProfiles.set(channel, {
+      ...(avatar ? { avatar } : {}),
+      ...(displayName ? { displayName } : {}),
+    });
+    if (gqlProfiles.size > 64) {
+      gqlProfiles.delete(gqlProfiles.keys().next().value!);
+    }
+    return;
+  }
+
+  const subStatus = event.data.twitchAdblockerSubStatus;
+  if (
+    subStatus &&
+    typeof subStatus === 'object' &&
+    typeof subStatus.channel === 'string' &&
+    /^\w{1,25}$/.test(subStatus.channel) &&
+    typeof subStatus.subscribed === 'boolean'
+  ) {
+    const channel = subStatus.channel.toLowerCase();
+    if (subStatus.subscribed) {
+      subscribedChannels.add(channel);
+      if (subscribedChannels.size > 64) {
+        subscribedChannels.delete(subscribedChannels.values().next().value!);
+      }
+      if (stats.channel === channel) {
+        stats.state = 'ready';
+        stats.source = undefined;
+        stats.blocked = 0;
+        reportBadge(0);
+      }
+    } else if (subscribedChannels.delete(channel) && stats.channel === channel) {
+      reportBadge(0);
+    }
+    return;
+  }
+
   if (isAdBlockedEvent(event.data.twitchAdblockerAdBlocked)) {
-    syncChannel();
+    const channel = syncChannel();
+    if (isSubscribed(channel)) return;
     stats.blocked++;
     reportBadge(1);
     return;
@@ -92,6 +180,12 @@ window.addEventListener('message', (event) => {
   if (!isActivity(activity)) return;
   const channel = syncChannel();
   if (!channel || activity.id !== channel) return;
+  if (isSubscribed(channel)) {
+    stats.state = 'ready';
+    stats.source = undefined;
+    reportBadge(0);
+    return;
+  }
   if (activity.state === 'blocking') {
     let delta = 0;
     if (stats.state !== 'blocking') {
@@ -110,23 +204,56 @@ window.addEventListener('message', (event) => {
   }
 });
 
-function readChannelProfile(channel?: string): { avatar?: string; displayName?: string } {
+function readChannelProfile(channel?: string): ChannelProfile {
   if (!channel) return {};
 
-  let avatar: string | undefined;
-  const candidates = document.querySelectorAll<HTMLImageElement>(
-    [
-      '[data-a-target="channel-info-content"] img[src*="jtv_user_pictures"]',
-      '.channel-info-content img[src*="jtv_user_pictures"]',
-      `a[href="/${channel}" i] img[src*="jtv_user_pictures"]`,
-      `img.tw-image-avatar[alt="${channel}" i]`,
-    ].join(', '),
-  );
+  const cached = gqlProfiles.get(channel);
+  let avatar = cached?.avatar;
+  let displayName = cached?.displayName;
 
-  for (const img of candidates) {
-    if (isTrustedAvatarUrl(img.src)) {
-      avatar = img.src;
-      break;
+  if (!displayName) {
+    for (const heading of document.querySelectorAll<HTMLElement>(
+      '[data-a-target="channel-info-content"] h1, .channel-info-content h1, main h1',
+    )) {
+      const text = heading.textContent?.trim();
+      if (text && text.toLowerCase() === channel) {
+        displayName = text;
+        break;
+      }
+    }
+  }
+
+  if (!avatar) {
+    const altMatches = new Set([channel]);
+    if (displayName) altMatches.add(displayName.toLowerCase());
+
+    const selectors = [
+      '[data-a-target="channel-info-content"] img[src*="jtvnw.net"]',
+      '.channel-info-content img[src*="jtvnw.net"]',
+      '.channel-header img[src*="jtvnw.net"]',
+      `a[href="/${channel}" i] img[src*="jtvnw.net"]`,
+      `a[href="/${channel}/home" i] img[src*="jtvnw.net"]`,
+      `a[href="/${channel}/about" i] img[src*="jtvnw.net"]`,
+      `img.tw-image-avatar[alt="${channel}" i]`,
+      `img[alt="${channel}" i][src*="jtvnw.net"]`,
+    ];
+    for (const img of document.querySelectorAll<HTMLImageElement>(selectors.join(', '))) {
+      if (isTrustedAvatarUrl(img.src)) {
+        avatar = img.src;
+        break;
+      }
+    }
+
+    if (!avatar) {
+      for (const img of document.querySelectorAll<HTMLImageElement>(
+        'main img.tw-image-avatar[src*="jtvnw.net"]',
+      )) {
+        const alt = img.alt?.trim().toLowerCase();
+        if (alt && altMatches.has(alt) && isTrustedAvatarUrl(img.src)) {
+          avatar = img.src;
+          break;
+        }
+      }
     }
   }
 
@@ -140,17 +267,6 @@ function readChannelProfile(channel?: string): { avatar?: string; displayName?: 
     }
   }
 
-  let displayName: string | undefined;
-  for (const heading of document.querySelectorAll<HTMLElement>(
-    '[data-a-target="channel-info-content"] h1, .channel-info-content h1, main h1',
-  )) {
-    const text = heading.textContent?.trim();
-    if (text && text.toLowerCase() === channel) {
-      displayName = text;
-      break;
-    }
-  }
-
   return {
     ...(avatar ? { avatar } : {}),
     ...(displayName ? { displayName } : {}),
@@ -160,9 +276,12 @@ function readChannelProfile(channel?: string): { avatar?: string; displayName?: 
 api.runtime.onMessage.addListener((message, sender, reply) => {
   if (sender.id !== api.runtime.id || message?.type !== 'counters') return;
   const channel = syncChannel();
+  const subscribed = detectDomSubscribed(channel);
   const countdown = document.querySelector(
     ':is([data-a-target="video-player"], .video-player) [data-a-target="video-ad-countdown"]',
   );
-  const adPlaying = Boolean(countdown?.textContent?.trim() && countdown.getClientRects().length);
-  reply({ ...stats, adPlaying, ...readChannelProfile(channel) });
+  const adPlaying = Boolean(
+    !subscribed && countdown?.textContent?.trim() && countdown.getClientRects().length,
+  );
+  reply({ ...stats, adPlaying, subscribed, ...readChannelProfile(channel) });
 });

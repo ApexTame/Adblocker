@@ -342,6 +342,11 @@ button {
   font-weight: 600;
   color: var(--ta-muted);
 
+  &[data-state='subscribed'] {
+    color: var(--ta-text);
+    border-color: var(--ta-border-strong);
+  }
+
   &[data-state='blocking'] {
     color: #d8bfff;
     border-color: rgba(145, 70, 255, 0.34);

@@ -71,8 +71,10 @@ function resolveProtectionState(
   channel: string | undefined,
   blocking: boolean,
   includeDisplay: boolean,
+  subscribed = false,
 ): ProtectionState {
   if (!isPlatformActive(platform, settings, includeDisplay)) return 'off';
+  if (subscribed && platform === 'twitch') return 'subscribed';
   if (isWhitelisted(platform, settings, channel)) return 'whitelisted';
   return blocking ? 'blocking' : 'ready';
 }
@@ -241,13 +243,14 @@ async function tabStatus(tabId: number): Promise<TabStatus> {
     channel,
     current?.state === 'blocking',
     false,
+    current?.subscribed === true,
   );
   const blocked = typeof current?.blocked === 'number' ? current.blocked : 0;
   const avatar =
     typeof current?.avatar === 'string' && isTrustedPlatformAvatar(platform, current.avatar)
       ? current.avatar
       : undefined;
-  const maxNameLen = platform === 'twitch' ? 25 : 100;
+  const maxNameLen = platform === 'twitch' ? 50 : 100;
   const displayName =
     typeof current?.displayName === 'string' && current.displayName.length <= maxNameLen
       ? current.displayName
@@ -292,13 +295,21 @@ api.runtime.onMessage.addListener((message, sender, reply) => {
     const blocked = sanitizeCount(message.blocked);
     const delta = sanitizeCount(message.delta);
     const blocking = message.state === 'blocking';
+    const subscribed = message.subscribed === true || message.state === 'subscribed';
     const tabId = sender.tab.id;
     const url = sender.tab.url ?? sender.url ?? '';
     const platform = platformFromUrl(url) ?? 'twitch';
-    addTotalBlocked(platform, delta);
+    if (!subscribed) addTotalBlocked(platform, delta);
     void readSettings().then((settings) => {
       const channel = channelForTab(platform, url);
-      const effectiveState = resolveProtectionState(platform, settings, channel, blocking, true);
+      const effectiveState = resolveProtectionState(
+        platform,
+        settings,
+        channel,
+        blocking,
+        true,
+        subscribed,
+      );
       return updateTabBadge(tabId, blocked, effectiveState);
     });
     return;

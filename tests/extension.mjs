@@ -13,6 +13,8 @@ const context = await chromium.launchPersistentContext('', {
 const master = 'https://usher.ttvnw.net/api/v2/channel/hls/demo.m3u8?token=orig&sig=orig';
 const cdn = 'https://test.playlist.ttvnw.net/';
 const avatarUrl = 'https://static-cdn.jtvnw.net/jtv_user_pictures/demo-profile_image-70x70.png';
+const silentAvatarUrl =
+  'https://static-cdn.jtvnw.net/user-default-pictures-uv/silent-profile_image-70x70.png';
 const mockPage = [
   '<div data-a-target="channel-info-content"><img class="tw-image-avatar" src="' +
     avatarUrl +
@@ -29,12 +31,17 @@ const clean = media + 'live\n' + cdn + 'stream.ts';
 const ad = media + 'Amazon|ad\n' + cdn + 'commercial.ts';
 let nativeMedia = ad;
 let capturedPageTokenReq = null;
+let capturedSubTokenPlayerType = null;
 
 await context.route('https://**/*', async (route) => {
   const req = route.request();
   const url = req.url();
   const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
   const serve = (body, contentType = 'text/plain') => route.fulfill({ body, headers, contentType });
+  if (url === 'https://www.twitch.tv/silent') {
+    // No DOM avatar at all (simulates Theatre mode / collapsed channel bar).
+    return serve('<div class="video-player"><video></video></div>', 'text/html');
+  }
   if (url.startsWith('https://www.twitch.tv/') || url === 'https://example.org/') {
     return serve(mockPage, 'text/html');
   }
@@ -145,6 +152,35 @@ await context.route('https://**/*', async (route) => {
   }
   if (url === 'https://gql.twitch.tv/gql') {
     const body = JSON.parse(req.postData() || '{}');
+    if (body.operationName === 'ChannelShell' && body.variables?.login === 'silent') {
+      return serve(
+        JSON.stringify({
+          data: {
+            user: {
+              login: 'silent',
+              displayName: 'Silent',
+              profileImageURL: silentAvatarUrl,
+              self: { subscriptionBenefit: { id: 'sub-silent', tier: '1000' } },
+            },
+          },
+        }),
+        'application/json',
+      );
+    }
+    if (body.variables?.login === 'silent' && body.operationName === 'PlaybackAccessToken') {
+      capturedSubTokenPlayerType = body.variables.playerType;
+      return serve(
+        JSON.stringify({
+          data: {
+            streamPlaybackAccessToken: {
+              value: JSON.stringify({ channel: 'silent', hide_ads: true }),
+              signature: 'sig-sub',
+            },
+          },
+        }),
+        'application/json',
+      );
+    }
     if (body.variables?.playerType && !req.headers()['authorization']?.includes('backup-check')) {
       if (body.variables.login === 'demo' && body.operationName === 'PlaybackAccessToken') {
         capturedPageTokenReq ??= {
@@ -170,6 +206,13 @@ await context.route('https://**/*', async (route) => {
         },
       }),
       'application/json',
+    );
+  }
+  if (url.startsWith('https://usher.ttvnw.net/api/v2/channel/hls/silent.m3u8')) {
+    return serve(
+      '#EXTM3U\n#EXT-X-STREAM-INF:RESOLUTION=1280x720,CODECS="avc1.1,mp4a.40.2"\n' +
+        cdn +
+        'native.m3u8',
     );
   }
   if (url.startsWith('https://usher.ttvnw.net/api/v2/channel/hls/demo.m3u8')) {
@@ -730,6 +773,51 @@ try {
     'peacock-page',
     'stream',
   ]);
+  // Subscribed Twitch channel disables ad blocking automatically and loads GQL profile avatar even without DOM img.
+  const subPage = await context.newPage();
+  subPage.on('pageerror', (error) => errors.push(error.message));
+  subPage.setDefaultTimeout(5000);
+  await subPage.goto('https://www.twitch.tv/silent');
+  const subResult = await subPage.evaluate(async (trackUrl) => {
+    await fetch('https://gql.twitch.tv/gql', {
+      method: 'POST',
+      headers: { 'Client-ID': 'kimne78kx3ncx6brgo4mv6wki5h1ko', Authorization: 'OAuth user' },
+      body: JSON.stringify({ operationName: 'ChannelShell', variables: { login: 'silent' } }),
+    });
+    // Allow microtask/GQL clone JSON observer to update subscribedChannels before token fetch.
+    await new Promise((r) => setTimeout(r, 50));
+    await fetch('https://gql.twitch.tv/gql', {
+      method: 'POST',
+      headers: { 'Client-ID': 'kimne78kx3ncx6brgo4mv6wki5h1ko', Authorization: 'OAuth user' },
+      body: JSON.stringify({
+        operationName: 'PlaybackAccessToken',
+        variables: { isLive: true, isVod: false, login: 'silent', playerType: 'site' },
+      }),
+    });
+    await fetch('https://usher.ttvnw.net/api/v2/channel/hls/silent.m3u8?token=sub&sig=sub');
+    return (await fetch(trackUrl)).text();
+  }, cdn + 'native.m3u8');
+  assert.equal(capturedSubTokenPlayerType, 'site');
+  assert.equal(subResult, nativeMedia);
+
+  const subTabId = await worker.evaluate(async () => {
+    const tabs = await chrome.tabs.query({ url: 'https://www.twitch.tv/silent' });
+    return tabs[0]?.id;
+  });
+  assert.ok(typeof subTabId === 'number');
+  const subCounters = await worker.evaluate(
+    (tabId) => chrome.tabs.sendMessage(tabId, { type: 'counters' }, { frameId: 0 }),
+    subTabId,
+  );
+  assert.equal(subCounters.subscribed, true);
+  assert.equal(subCounters.avatar, silentAvatarUrl);
+  assert.equal(subCounters.displayName, 'Silent');
+  assert.equal(
+    await worker.evaluate((tabId) => chrome.action.getBadgeText({ tabId }), subTabId),
+    '',
+  );
+  await subPage.close();
+
   await page.goto('https://example.org/');
   assert.equal(await banner.isVisible(), true);
   let clearedBadge = 'pending';
