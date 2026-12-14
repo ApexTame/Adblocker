@@ -34,6 +34,7 @@ const SOURCE_PATHS = [
   'knip.jsonc',
   '.prettierrc.json',
   '.prettierignore',
+  'LICENSE',
   'README.md',
 ] as const;
 
