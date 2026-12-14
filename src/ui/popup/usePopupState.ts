@@ -1,18 +1,25 @@
 import { useEffect, useState } from 'react';
+import { isKickUrl, kickChannelFromUrl } from '../../platforms/Kick/channel.ts';
 import { channelFromUrl, isTwitchUrl } from '../../platforms/Twitch/channel.ts';
 import { api } from '../../shared/api.ts';
 import type { PlatformId } from '../../shared/platforms.ts';
-import { readSettings, readTotalBlocked, type Settings } from '../../shared/settings.ts';
+import {
+  readSettings,
+  readTotalBlocked,
+  type KickSettings,
+  type Settings,
+} from '../../shared/settings.ts';
 import type { TabStatus } from '../../shared/types.ts';
 
-export interface TwitchTab {
+export interface ActiveTab {
   id: number;
+  platform: 'twitch' | 'kick';
   channel: string | undefined;
   status?: TabStatus | undefined;
 }
 
-function useTwitchTab(settings?: Settings) {
-  const [tab, setTab] = useState<TwitchTab>();
+function useActiveTab(settings?: Settings) {
+  const [tab, setTab] = useState<ActiveTab>();
   const [totalBlocked, setTotalBlocked] = useState(0);
 
   useEffect(() => {
@@ -21,16 +28,23 @@ function useTwitchTab(settings?: Settings) {
     let timer: number;
 
     async function refresh() {
-      let current: TwitchTab | undefined;
+      let current: ActiveTab | undefined;
       let total: number;
       try {
         const [active] = await api.tabs.query({ active: true, currentWindow: true });
-        if (active?.id !== undefined && active.url && isTwitchUrl(active.url)) {
+        const url = active?.url ?? '';
+        const platform = isTwitchUrl(url) ? 'twitch' : isKickUrl(url) ? 'kick' : undefined;
+        if (active?.id !== undefined && platform) {
           const status: TabStatus | undefined = await api.runtime.sendMessage({
             type: 'status',
             tabId: active.id,
           });
-          current = { id: active.id, channel: channelFromUrl(active.url), status };
+          current = {
+            id: active.id,
+            platform,
+            channel: platform === 'twitch' ? channelFromUrl(url) : kickChannelFromUrl(url),
+            status,
+          };
           total = status?.totalBlocked ?? (await readTotalBlocked());
         } else {
           total = await readTotalBlocked();
@@ -58,35 +72,21 @@ export function usePopupState() {
   const [settings, setSettings] = useState<Settings>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [changed, setChanged] = useState(false);
-  const { tab, totalBlocked } = useTwitchTab(settings);
+  const [changedPlatform, setChangedPlatform] = useState<'twitch' | 'kick'>();
+  const { tab, totalBlocked } = useActiveTab(settings);
 
   useEffect(() => {
     readSettings().then(setSettings, () => setError('Could not load settings.'));
   }, []);
 
-  async function update(patch: Partial<Settings>) {
-    if (!settings || busy) return false;
-    const next: Settings = {
-      ...settings,
-      ...patch,
-      platforms: patch.platforms
-        ? { ...settings.platforms, ...patch.platforms }
-        : settings.platforms,
-    };
-    const twitchToggled =
-      patch.platforms !== undefined && patch.platforms.twitch !== settings.platforms.twitch;
-    const needsReload =
-      twitchToggled ||
-      patch.stream !== undefined ||
-      patch.display !== undefined ||
-      patch.whitelist !== undefined;
+  async function save(next: Settings, reloadTarget?: 'twitch' | 'kick') {
+    if (busy) return false;
     setBusy(true);
     setError('');
     try {
       if ((await api.runtime.sendMessage(next)) !== true) throw new Error('Save failed');
       setSettings(next);
-      if (needsReload) setChanged(true);
+      if (reloadTarget) setChangedPlatform(reloadTarget);
       return true;
     } catch {
       setError('Could not save settings. Try again.');
@@ -96,9 +96,44 @@ export function usePopupState() {
     }
   }
 
+  function update(patch: Partial<Settings>) {
+    if (!settings) return Promise.resolve(false);
+    const next: Settings = {
+      ...settings,
+      ...patch,
+      platforms: patch.platforms
+        ? { ...settings.platforms, ...patch.platforms }
+        : settings.platforms,
+      kick: patch.kick ? { ...settings.kick, ...patch.kick } : settings.kick,
+    };
+    const needsTwitchReload =
+      patch.stream !== undefined || patch.display !== undefined || patch.whitelist !== undefined;
+    return save(next, needsTwitchReload ? 'twitch' : undefined);
+  }
+
+  function updateKick(patch: Partial<KickSettings>) {
+    if (!settings) return Promise.resolve(false);
+    const next: Settings = {
+      ...settings,
+      kick: { ...settings.kick, ...patch },
+    };
+    const needsKickReload =
+      patch.live !== undefined ||
+      patch.vod !== undefined ||
+      patch.endStream !== undefined ||
+      patch.banners !== undefined ||
+      patch.whitelist !== undefined;
+    return save(next, needsKickReload ? 'kick' : undefined);
+  }
+
   function togglePlatform(id: PlatformId, enabled: boolean) {
     if (!settings) return Promise.resolve(false);
-    return update({ platforms: { ...settings.platforms, [id]: enabled } });
+    const next: Settings = {
+      ...settings,
+      platforms: { ...settings.platforms, [id]: enabled },
+    };
+    const target = id === 'twitch' || id === 'kick' ? id : undefined;
+    return save(next, target);
   }
 
   async function reload() {
@@ -107,9 +142,20 @@ export function usePopupState() {
       await api.tabs.reload(tab.id);
       window.close();
     } catch {
-      setError('Reload Twitch to apply changes.');
+      setError('Reload the tab to apply changes.');
     }
   }
 
-  return { settings, tab, totalBlocked, busy, error, changed, update, togglePlatform, reload };
+  return {
+    settings,
+    tab,
+    totalBlocked,
+    busy,
+    error,
+    changedPlatform,
+    update,
+    updateKick,
+    togglePlatform,
+    reload,
+  };
 }

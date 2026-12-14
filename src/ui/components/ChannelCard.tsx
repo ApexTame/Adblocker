@@ -11,9 +11,14 @@ const sourceLabels: Record<BlockSource, string> = {
   blank: 'Blocking ad',
   csai: 'Blocking ad',
   embed: 'Ad prevented',
+  live: 'Live blocked',
+  vod: 'VOD blocked',
+  endStream: 'Ad blocked',
+  banners: 'Banner blocked',
 };
 
 interface ChannelCardProps {
+  platformName?: string;
   hasTab: boolean;
   channel?: string | undefined;
   status?: TabStatus | undefined;
@@ -24,6 +29,7 @@ interface ChannelCardProps {
 }
 
 export function ChannelCard({
+  platformName = 'Twitch',
   hasTab,
   channel,
   status,
@@ -72,7 +78,9 @@ export function ChannelCard({
               </span>
             ))}
           <div className="ta-channel-meta">
-            <h2 title={channelLabel}>{channelLabel || (hasTab ? 'Twitch' : 'No active stream')}</h2>
+            <h2 title={channelLabel}>
+              {channelLabel || (hasTab ? platformName : 'No active stream')}
+            </h2>
             <span className="ta-channel-sub">{hasTab ? countLabel : `${countLabel} total`}</span>
           </div>
         </div>

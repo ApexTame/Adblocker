@@ -8,7 +8,7 @@ export interface PlatformInfo {
 
 export const PLATFORMS: readonly PlatformInfo[] = [
   { id: 'twitch', name: 'Twitch', supported: true },
-  { id: 'kick', name: 'Kick', supported: false },
+  { id: 'kick', name: 'Kick', supported: true },
   { id: 'peacock', name: 'Peacock', supported: false },
 ];
 

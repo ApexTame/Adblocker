@@ -2,9 +2,11 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  CircleStop,
   Copy,
   Eye,
   EyeOff,
+  Film,
   Layers,
   RotateCw,
   ShieldCheck,
@@ -15,6 +17,8 @@ import {
 
 const icons = {
   stream: Tv,
+  vod: Film,
+  endStream: CircleStop,
   display: Layers,
   preview: Eye,
   previewOff: EyeOff,

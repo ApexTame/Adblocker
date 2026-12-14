@@ -2,12 +2,23 @@ import { useState } from 'react';
 import { getPlatformInfo, type PlatformId } from '../../shared/platforms.ts';
 import { usePopupState } from './usePopupState.ts';
 import { ComingSoonView } from './views/ComingSoonView.tsx';
+import { KickView } from './views/KickView.tsx';
 import { PlatformsHome } from './views/PlatformsHome.tsx';
 import { TwitchView } from './views/TwitchView.tsx';
 
 export function Popup() {
-  const { settings, tab, totalBlocked, busy, error, changed, update, togglePlatform, reload } =
-    usePopupState();
+  const {
+    settings,
+    tab,
+    totalBlocked,
+    busy,
+    error,
+    changedPlatform,
+    update,
+    updateKick,
+    togglePlatform,
+    reload,
+  } = usePopupState();
   const [selectedPlatform, setSelectedPlatform] = useState<PlatformId>();
 
   if (!settings) {
@@ -25,12 +36,28 @@ export function Popup() {
     return (
       <TwitchView
         settings={settings}
-        tab={tab}
+        tab={tab?.platform === 'twitch' ? tab : undefined}
         totalBlocked={totalBlocked}
         busy={busy}
         error={error}
-        changed={changed}
+        changed={changedPlatform === 'twitch'}
         onUpdate={update}
+        onReload={reload}
+        onBack={() => setSelectedPlatform(undefined)}
+      />
+    );
+  }
+
+  if (activePlatform === 'kick') {
+    return (
+      <KickView
+        settings={settings}
+        tab={tab?.platform === 'kick' ? tab : undefined}
+        totalBlocked={totalBlocked}
+        busy={busy}
+        error={error}
+        changed={changedPlatform === 'kick'}
+        onUpdateKick={updateKick}
         onReload={reload}
         onBack={() => setSelectedPlatform(undefined)}
       />
@@ -50,10 +77,10 @@ export function Popup() {
   return (
     <PlatformsHome
       settings={settings}
-      hasTwitchTab={Boolean(tab)}
+      canReload={Boolean(changedPlatform && tab?.platform === changedPlatform)}
+      changedPlatform={changedPlatform}
       busy={busy}
       error={error}
-      changed={changed}
       onTogglePlatform={(id, enabled) => void togglePlatform(id, enabled)}
       onOpenPlatform={(id) => {
         if (settings.platforms[id]) setSelectedPlatform(id);

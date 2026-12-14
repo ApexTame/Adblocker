@@ -1,4 +1,5 @@
-export type BlockSource = 'backup' | 'archive' | 'blank' | 'csai' | 'embed';
+export type BlockSource =
+  'backup' | 'archive' | 'blank' | 'csai' | 'embed' | 'live' | 'vod' | 'endStream' | 'banners';
 
 export type ProtectionState = 'off' | 'ready' | 'blocking' | 'whitelisted';
 
@@ -24,11 +25,25 @@ export interface TabStatus {
   displayName?: string | undefined;
 }
 
-const sources = new Set<string>(['backup', 'archive', 'blank', 'csai', 'embed']);
+const sources = new Set<string>([
+  'backup',
+  'archive',
+  'blank',
+  'csai',
+  'embed',
+  'live',
+  'vod',
+  'endStream',
+  'banners',
+]);
 
 export function isActivity(value: unknown): value is Activity {
   if (typeof value !== 'object' || value === null) return false;
-  if (!('id' in value) || typeof value.id !== 'string' || !/^\w{1,25}$/.test(value.id)) {
+  if (
+    !('id' in value) ||
+    typeof value.id !== 'string' ||
+    !/^[a-zA-Z0-9_-]{1,100}$/.test(value.id)
+  ) {
     return false;
   }
   if (!('state' in value) || (value.state !== 'blocking' && value.state !== 'idle')) {

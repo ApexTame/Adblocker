@@ -10,11 +10,11 @@ import { Button } from '../../elements/Button.tsx';
 import { Card } from '../../elements/Card.tsx';
 import { Icon } from '../../elements/Icon.tsx';
 import { Switch } from '../../elements/Switch.tsx';
-import type { TwitchTab } from '../usePopupState.ts';
+import type { ActiveTab } from '../usePopupState.ts';
 
 interface TwitchViewProps {
   settings: Settings;
-  tab?: TwitchTab | undefined;
+  tab?: ActiveTab | undefined;
   totalBlocked: number;
   busy: boolean;
   error: string;

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { isHermesHost, parseCommercialEvent } from '../src/platforms/Twitch/playback/commercial.ts';
-import { isCsaiOrVodAdUrl, rewritePageTokenRequest } from '../src/platforms/Twitch/playback/gql.ts';
+import { isCsaiOrVodAdUrl, rewritePageTokenRequest } from '../src/api/Twitch/gql.ts';
+import { isHermesHost, parseCommercialEvent } from '../src/api/Twitch/hermes.ts';
 import {
   archiveWindow,
   detectAds,

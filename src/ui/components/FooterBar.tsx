@@ -9,15 +9,20 @@ const manifest = api.runtime.getManifest();
 const browser = location.protocol === 'moz-extension:' ? 'Firefox' : 'Chromium';
 
 function buildDebugInfo(settings: Settings, status?: TabStatus) {
-  const { platforms, stream, display, indicator } = settings;
+  const { platforms, stream, display, indicator, kick } = settings;
   // Never serialize the tab URL, channel name or whitelist.
   return {
     version: manifest.version,
     browser,
     platforms,
-    stream,
-    display,
-    indicator,
+    twitch: { stream, display, indicator },
+    kick: {
+      live: kick.live,
+      vod: kick.vod,
+      endStream: kick.endStream,
+      banners: kick.banners,
+      indicator: kick.indicator,
+    },
     state: status?.state ?? 'unknown',
     source: status?.source,
     adPlaying: status?.adPlaying,

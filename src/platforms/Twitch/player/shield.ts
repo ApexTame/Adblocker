@@ -1,6 +1,6 @@
+import { mountOverlay } from '../../../shared/overlay.ts';
 import type { Activity, BlockSource } from '../../../shared/types.ts';
 import { channelFromUrl } from '../channel.ts';
-import { mountOverlay } from './overlay.ts';
 
 const PLAYER_SELECTOR =
   '.video-player__container, [data-a-target="video-player"], .video-player, .persistent-player';

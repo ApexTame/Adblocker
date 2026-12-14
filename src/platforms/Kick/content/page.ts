@@ -1,0 +1,279 @@
+import type { Activity } from '../../../shared/types.ts';
+import { getKickRoute, kickChannelFromUrl } from '../channel.ts';
+import { installKickPlaybackInterceptor } from '../playback/playbackInterceptor.ts';
+import {
+  DISABLED_KICK_PREFERENCES,
+  hasKickBlockingEnabled,
+  KICK_WORKER_PROTOCOL,
+  resolveKickPolicy,
+  type KickAdKind,
+  type KickPreferences,
+  type KickWorkerReport,
+  type KickWorkerSettings,
+} from '../playback/types.ts';
+import { startKickNativeBlocker } from '../player/nativeBlocker.ts';
+import { createKickShield } from '../player/shield.ts';
+
+declare const KICK_WORKER_SOURCE: string;
+
+const CACHE_KEY = 'ta-kick-preferences';
+const IVS_WORKER_PATTERN = /(?:amazon[-.]ivs|ivs[^/]*worker|worker[^/]*ivs)/iu;
+
+function readCachedPreferences(): KickPreferences {
+  try {
+    const raw = window.localStorage.getItem(CACHE_KEY);
+    if (!raw) {
+      return {
+        live: true,
+        vod: true,
+        endStream: true,
+        banners: true,
+        indicator: false,
+        whitelist: [],
+      };
+    }
+    const parsed = JSON.parse(raw) as Partial<KickPreferences>;
+    return {
+      live: parsed.live === true,
+      vod: parsed.vod === true,
+      endStream: parsed.endStream === true,
+      banners: parsed.banners === true,
+      indicator: parsed.indicator === true,
+      whitelist: Array.isArray(parsed.whitelist)
+        ? parsed.whitelist.filter((item): item is string => typeof item === 'string')
+        : [],
+    };
+  } catch {
+    return {
+      live: true,
+      vod: true,
+      endStream: true,
+      banners: true,
+      indicator: false,
+      whitelist: [],
+    };
+  }
+}
+
+function writeCachedPreferences(next: KickPreferences): void {
+  try {
+    window.localStorage.setItem(CACHE_KEY, JSON.stringify(next));
+  } catch {
+    // Blocking continues via in-memory settings when storage is unavailable.
+  }
+}
+
+function preferencesEqual(left: KickPreferences, right: KickPreferences): boolean {
+  return (
+    left.live === right.live &&
+    left.vod === right.vod &&
+    left.endStream === right.endStream &&
+    left.banners === right.banners &&
+    left.indicator === right.indicator &&
+    left.whitelist.length === right.whitelist.length &&
+    left.whitelist.every((channel, index) => channel === right.whitelist[index])
+  );
+}
+
+function isValidWorkerReport(value: unknown): value is KickWorkerReport {
+  if (!value || typeof value !== 'object') return false;
+  const report = value as Partial<KickWorkerReport>;
+  return (
+    report.name === KICK_WORKER_PROTOCOL &&
+    (report.kind === 'vod' || report.kind === 'live') &&
+    typeof report.channel === 'string' &&
+    report.channel.length <= 100 &&
+    Array.isArray(report.segments) &&
+    report.segments.length > 0 &&
+    report.segments.length <= 4_096 &&
+    report.segments.every(
+      (segment) =>
+        segment &&
+        typeof segment.id === 'string' &&
+        segment.id.length > 0 &&
+        segment.id.length <= 2_048 &&
+        !/[?#]/u.test(segment.id) &&
+        Number.isFinite(segment.duration) &&
+        segment.duration > 0 &&
+        segment.duration <= 600,
+    )
+  );
+}
+
+let preferences = readCachedPreferences();
+let cancellation = new AbortController();
+let nativeBlocker: ReturnType<typeof startKickNativeBlocker> | undefined;
+const shield = createKickShield();
+shield.setEnabled(preferences.indicator && (preferences.live || preferences.vod));
+
+const policy = (channel: string) => resolveKickPolicy(preferences, channel);
+
+function reportActivity(activity: Activity): void {
+  shield.report(activity);
+  window.postMessage({ kickAdblockerActivity: activity }, location.origin);
+}
+
+function reportBlocked(kind: KickAdKind, channel: string): void {
+  const id = channel || kickChannelFromUrl(location.href) || 'kick';
+  if (kind === 'live' || kind === 'vod') {
+    reportActivity({
+      id,
+      state: 'blocking',
+      source: kind,
+      quality: kind === 'live' ? 'Live' : 'VOD',
+    });
+  } else {
+    window.postMessage({ kickAdblockerAdBlocked: { kind, channel: id } }, location.origin);
+  }
+}
+
+function buildWorkerSettings(): KickWorkerSettings {
+  const route = getKickRoute(location.pathname, location.search, location.hostname);
+  const channel = route.channelSlug.toLowerCase();
+  return {
+    blockLiveAds: preferences.live,
+    blockVodAds: preferences.vod,
+    liveChannel: route.kind === 'channel' ? channel : '',
+    whitelist: [...preferences.whitelist],
+    channel,
+  };
+}
+
+const NativeWorker = window.Worker;
+const workers = new Set<KickPlayerWorker>();
+
+class KickPlayerWorker extends NativeWorker {
+  private active = false;
+  private lastConfiguration = '';
+
+  constructor(source: string | URL, options?: WorkerOptions) {
+    const entry = new URL(String(source), location.href).href;
+    if (!IVS_WORKER_PATTERN.test(entry)) {
+      super(source, options);
+      return;
+    }
+
+    const initial = buildWorkerSettings();
+    const isModule = options?.type === 'module';
+    const bootstrap = `self.__TA_KICK_INIT__=${JSON.stringify({ entry, settings: initial, isModule })};\n${KICK_WORKER_SOURCE}`;
+    const objectUrl = URL.createObjectURL(new Blob([bootstrap], { type: 'text/javascript' }));
+
+    try {
+      super(objectUrl, options);
+    } finally {
+      URL.revokeObjectURL(objectUrl);
+    }
+
+    this.active = true;
+    this.lastConfiguration = JSON.stringify(initial);
+    workers.add(this);
+    this.addEventListener('message', this.handleMessage);
+    this.addEventListener('error', this.release, { once: true });
+  }
+
+  synchronize(): void {
+    if (!this.active) return;
+    const next = buildWorkerSettings();
+    const serialized = JSON.stringify(next);
+    if (this.lastConfiguration === serialized) return;
+
+    this.lastConfiguration = serialized;
+    try {
+      this.postMessage({ name: KICK_WORKER_PROTOCOL, settings: next });
+    } catch {
+      this.terminate();
+    }
+  }
+
+  private readonly handleMessage = (event: MessageEvent<unknown>): void => {
+    const message = event.data as { name?: string } | null;
+    if (!message || message.name !== KICK_WORKER_PROTOCOL) return;
+    event.stopImmediatePropagation();
+
+    if (!this.active || !isValidWorkerReport(message)) return;
+    if (!policy(message.channel)[message.kind]) return;
+    reportBlocked(message.kind, message.channel);
+  };
+
+  private readonly release = (): void => {
+    this.active = false;
+    workers.delete(this);
+    this.removeEventListener('message', this.handleMessage);
+    this.removeEventListener('error', this.release);
+  };
+
+  override terminate(): void {
+    this.release();
+    super.terminate();
+  }
+}
+
+window.Worker = KickPlayerWorker;
+
+function syncWorkers(): void {
+  for (const worker of workers) worker.synchronize();
+}
+
+function syncNativeBlocker(): void {
+  nativeBlocker?.dispose();
+  nativeBlocker = hasKickBlockingEnabled(preferences)
+    ? startKickNativeBlocker(window, policy, reportBlocked)
+    : undefined;
+}
+
+installKickPlaybackInterceptor(window, {
+  policy,
+  signal: () => cancellation.signal,
+  onSegments: (kind, channel, segments) => {
+    if (segments.length > 0) reportBlocked(kind, channel);
+  },
+  onRewrite: (kind, channel) => {
+    if (kind === 'live') reportBlocked('live', channel);
+  },
+});
+
+syncNativeBlocker();
+
+window.addEventListener('pageshow', syncWorkers);
+window.addEventListener('popstate', syncWorkers);
+window.navigation?.addEventListener('currententrychange', syncWorkers);
+window.addEventListener('pagehide', () => {
+  cancellation.abort();
+  nativeBlocker?.dispose();
+  nativeBlocker = undefined;
+  shield.clear();
+});
+
+window.addEventListener('message', (event) => {
+  if (event.source !== window || event.origin !== location.origin || !event.data) return;
+  const incoming = event.data.kickAdblockerSettings as Partial<KickPreferences> | undefined;
+  if (!incoming || typeof incoming !== 'object') return;
+
+  const next: KickPreferences = {
+    live: incoming.live === true,
+    vod: incoming.vod === true,
+    endStream: incoming.endStream === true,
+    banners: incoming.banners === true,
+    indicator: incoming.indicator === true,
+    whitelist: Array.isArray(incoming.whitelist)
+      ? incoming.whitelist.filter((item): item is string => typeof item === 'string')
+      : [],
+  };
+
+  const changed = !preferencesEqual(next, preferences);
+  preferences = next;
+  writeCachedPreferences(next);
+  shield.setEnabled(next.indicator && (next.live || next.vod));
+
+  if (changed) {
+    cancellation.abort();
+    cancellation = new AbortController();
+    syncNativeBlocker();
+  }
+  syncWorkers();
+});
+
+window.postMessage({ kickAdblockerGetSettings: true }, location.origin);
+if (!hasKickBlockingEnabled(preferences)) {
+  preferences = { ...DISABLED_KICK_PREFERENCES };
+}

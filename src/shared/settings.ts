@@ -3,18 +3,37 @@ import type { PlatformId } from './platforms.ts';
 
 type PlatformFlags = Record<PlatformId, boolean>;
 
+export type KickSettings = {
+  live: boolean;
+  vod: boolean;
+  endStream: boolean;
+  banners: boolean;
+  indicator: boolean;
+  whitelist: string[];
+};
+
 export type Settings = {
   platforms: PlatformFlags;
   stream: boolean;
   display: boolean;
   indicator: boolean;
   whitelist: string[];
+  kick: KickSettings;
 };
 
 const DEFAULT_PLATFORMS: PlatformFlags = {
   twitch: true,
-  kick: false,
+  kick: true,
   peacock: false,
+};
+
+const DEFAULT_KICK: KickSettings = {
+  live: true,
+  vod: true,
+  endStream: true,
+  banners: true,
+  indicator: false,
+  whitelist: [],
 };
 
 const defaults: Settings = {
@@ -23,6 +42,7 @@ const defaults: Settings = {
   display: true,
   indicator: false,
   whitelist: [],
+  kick: DEFAULT_KICK,
 };
 
 const TOTAL_BLOCKED_KEY = 'totalBlocked';
@@ -40,13 +60,46 @@ function parsePlatforms(value: unknown): PlatformFlags | undefined {
   return { twitch, kick, peacock };
 }
 
+function parseKickSettings(value: unknown): KickSettings | undefined {
+  if (value === undefined) return { ...DEFAULT_KICK, whitelist: [] };
+  if (typeof value !== 'object' || value === null) return;
+  const candidate = value as Record<string, unknown>;
+  const live = candidate.live ?? DEFAULT_KICK.live;
+  const vod = candidate.vod ?? DEFAULT_KICK.vod;
+  const endStream = candidate.endStream ?? DEFAULT_KICK.endStream;
+  const banners = candidate.banners ?? DEFAULT_KICK.banners;
+  const indicator = candidate.indicator ?? DEFAULT_KICK.indicator;
+  const whitelist = candidate.whitelist ?? [];
+  if (
+    typeof live !== 'boolean' ||
+    typeof vod !== 'boolean' ||
+    typeof endStream !== 'boolean' ||
+    typeof banners !== 'boolean' ||
+    typeof indicator !== 'boolean' ||
+    !Array.isArray(whitelist) ||
+    !whitelist.every((name) => typeof name === 'string' && /^[a-zA-Z0-9_-]{1,100}$/.test(name))
+  ) {
+    return;
+  }
+  return {
+    live,
+    vod,
+    endStream,
+    banners,
+    indicator,
+    whitelist: [...new Set(whitelist.map((name) => name.toLowerCase()))],
+  };
+}
+
 export function parseSettings(value: unknown): Settings | undefined {
   if (typeof value !== 'object' || value === null) return;
   const candidate = value as Record<string, unknown>;
   const { stream, display, indicator, whitelist } = candidate;
   const platforms = parsePlatforms(candidate.platforms);
+  const kick = parseKickSettings(candidate.kick);
   if (
     !platforms ||
+    !kick ||
     typeof stream !== 'boolean' ||
     typeof display !== 'boolean' ||
     typeof indicator !== 'boolean' ||
@@ -61,12 +114,19 @@ export function parseSettings(value: unknown): Settings | undefined {
     display,
     indicator,
     whitelist: [...new Set(whitelist.map((name) => name.toLowerCase()))],
+    kick,
   };
 }
 
 export async function readSettings(): Promise<Settings> {
   const values = await api.storage.local.get(defaults);
-  return parseSettings(values) ?? { ...defaults, platforms: { ...DEFAULT_PLATFORMS } };
+  return (
+    parseSettings(values) ?? {
+      ...defaults,
+      platforms: { ...DEFAULT_PLATFORMS },
+      kick: { ...DEFAULT_KICK, whitelist: [] },
+    }
+  );
 }
 
 export async function readTotalBlocked(): Promise<number> {

@@ -1,4 +1,4 @@
-import type { GqlHeaders } from '../playback/gql.ts';
+import type { GqlHeaders } from '../../../api/Twitch/gql.ts';
 import { filterPlaylists, type TrackMeta } from '../playback/playback.ts';
 
 const send = globalThis.postMessage as (message: unknown, transfer?: Transferable[]) => void;

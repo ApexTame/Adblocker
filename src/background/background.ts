@@ -1,4 +1,13 @@
-import { channelFromUrl, isTrustedAvatarUrl, isTwitchUrl } from '../platforms/Twitch/channel.ts';
+import {
+  isKickUrl,
+  isTrustedKickAvatarUrl,
+  kickChannelFromUrl,
+} from '../platforms/Kick/channel.ts';
+import {
+  channelFromUrl as twitchChannelFromUrl,
+  isTrustedAvatarUrl as isTrustedTwitchAvatarUrl,
+  isTwitchUrl,
+} from '../platforms/Twitch/channel.ts';
 import { api } from '../shared/api.ts';
 import {
   parseSettings,
@@ -10,37 +19,63 @@ import {
 import type { ProtectionState, TabStatus } from '../shared/types.ts';
 import { clearTabBadge, updateTabBadge } from './badge.ts';
 
-async function applyTwitch(settings: Settings) {
+async function syncScript(
+  existing: chrome.scripting.RegisteredContentScript[],
+  id: string,
+  enabled: boolean,
+  definition: chrome.scripting.RegisteredContentScript,
+) {
+  if (existing.some((script) => script.id === id) === enabled) return;
+  if (!enabled) {
+    await api.scripting.unregisterContentScripts({ ids: [id] });
+    return;
+  }
+  await api.scripting.registerContentScripts([definition]);
+}
+
+async function apply(settings: Settings) {
   const existing = await api.scripting.getRegisteredContentScripts();
+
   const twitchEnabled = settings.platforms.twitch;
-  const streamEnabled = twitchEnabled && settings.stream;
-  const displayEnabled = twitchEnabled && settings.display;
+  const twitchStream = twitchEnabled && settings.stream;
+  const twitchDisplay = twitchEnabled && settings.display;
 
   for (const id of ['bridge', 'stream', 'display', 'indicator'] as const) {
     const enabled =
-      id === 'display'
-        ? displayEnabled
-        : streamEnabled && (id !== 'indicator' || settings.indicator);
-    if (existing.some((script) => script.id === id) === enabled) continue;
-    if (!enabled) {
-      await api.scripting.unregisterContentScripts({ ids: [id] });
-      continue;
-    }
-    await api.scripting.registerContentScripts([
-      {
-        id,
-        matches: ['https://*.twitch.tv/*'],
-        allFrames: true,
-        runAt: 'document_start',
-        ...(id === 'bridge' ? { js: ['bridge.js'] } : { css: [id + '.css'] }),
-        ...(id === 'stream' ? { js: ['page.js'], world: 'MAIN' as const } : {}),
-      },
-    ]);
+      id === 'display' ? twitchDisplay : twitchStream && (id !== 'indicator' || settings.indicator);
+    await syncScript(existing, id, enabled, {
+      id,
+      matches: ['https://*.twitch.tv/*'],
+      allFrames: true,
+      runAt: 'document_start',
+      ...(id === 'bridge' ? { js: ['bridge.js'] } : { css: [id + '.css'] }),
+      ...(id === 'stream' ? { js: ['page.js'], world: 'MAIN' as const } : {}),
+    });
   }
 
   await api.declarativeNetRequest.updateEnabledRulesets(
-    displayEnabled ? { enableRulesetIds: ['display'] } : { disableRulesetIds: ['display'] },
+    twitchDisplay ? { enableRulesetIds: ['display'] } : { disableRulesetIds: ['display'] },
   );
+
+  const kickActive =
+    settings.platforms.kick &&
+    (settings.kick.live || settings.kick.vod || settings.kick.endStream || settings.kick.banners);
+
+  await syncScript(existing, 'kick-bridge', kickActive, {
+    id: 'kick-bridge',
+    matches: ['https://*.kick.com/*'],
+    allFrames: true,
+    runAt: 'document_start',
+    js: ['kick-bridge.js'],
+  });
+  await syncScript(existing, 'kick-page', kickActive, {
+    id: 'kick-page',
+    matches: ['https://*.kick.com/*'],
+    allFrames: true,
+    runAt: 'document_start',
+    js: ['kick-page.js'],
+    world: 'MAIN',
+  });
 }
 
 let pending = Promise.resolve();
@@ -51,13 +86,13 @@ function refresh(settings?: Settings) {
       const previous = await readSettings();
       try {
         const next = settings ?? previous;
-        await applyTwitch(next);
+        await apply(next);
         if (settings) {
           await api.storage.local.set(settings);
         }
         await syncBadgesForSettings(next);
       } catch (error) {
-        if (settings) await applyTwitch(previous);
+        if (settings) await apply(previous);
         throw error;
       }
     });
@@ -78,12 +113,27 @@ function addTotalBlocked(delta: number) {
 
 async function syncBadgesForSettings(settings: Settings) {
   try {
-    const tabs = await api.tabs.query({ url: 'https://*.twitch.tv/*' });
+    const [twitchTabs, kickTabs] = await Promise.all([
+      api.tabs.query({ url: 'https://*.twitch.tv/*' }),
+      api.tabs.query({ url: 'https://*.kick.com/*' }),
+    ]);
+
     const twitchActive = settings.platforms.twitch && (settings.stream || settings.display);
-    for (const tab of tabs) {
+    for (const tab of twitchTabs) {
       if (tab.id === undefined) continue;
-      const channel = channelFromUrl(tab.url ?? '');
+      const channel = twitchChannelFromUrl(tab.url ?? '');
       if (!twitchActive || (channel && settings.whitelist.includes(channel))) {
+        await clearTabBadge(tab.id);
+      }
+    }
+
+    const kickActive =
+      settings.platforms.kick &&
+      (settings.kick.live || settings.kick.vod || settings.kick.endStream || settings.kick.banners);
+    for (const tab of kickTabs) {
+      if (tab.id === undefined) continue;
+      const channel = kickChannelFromUrl(tab.url ?? '');
+      if (!kickActive || (channel && settings.kick.whitelist.includes(channel))) {
         await clearTabBadge(tab.id);
       }
     }
@@ -98,24 +148,38 @@ async function tabStatus(tabId: number): Promise<TabStatus> {
     api.tabs.get(tabId),
     readTotalBlocked(),
   ]);
-  const channel = channelFromUrl(tab.url ?? '');
+  const url = tab.url ?? '';
+  const kick = isKickUrl(url);
+  const channel = kick ? kickChannelFromUrl(url) : twitchChannelFromUrl(url);
   const info = await api.tabs
     .sendMessage(tabId, { type: 'counters' }, { frameId: 0 })
     .catch(() => undefined);
   const current = info?.channel === channel ? info : undefined;
+
   let state: ProtectionState = 'ready';
-  if (!settings.platforms.twitch || !settings.stream) state = 'off';
-  else if (channel && settings.whitelist.includes(channel)) state = 'whitelisted';
-  else if (current?.state === 'blocking') state = 'blocking';
+  if (kick) {
+    const kickActive =
+      settings.platforms.kick &&
+      (settings.kick.live || settings.kick.vod || settings.kick.endStream || settings.kick.banners);
+    if (!kickActive) state = 'off';
+    else if (channel && settings.kick.whitelist.includes(channel)) state = 'whitelisted';
+    else if (current?.state === 'blocking') state = 'blocking';
+  } else {
+    if (!settings.platforms.twitch || !settings.stream) state = 'off';
+    else if (channel && settings.whitelist.includes(channel)) state = 'whitelisted';
+    else if (current?.state === 'blocking') state = 'blocking';
+  }
+
   const blocked = typeof current?.blocked === 'number' ? current.blocked : 0;
+  const avatarValid = kick ? isTrustedKickAvatarUrl : isTrustedTwitchAvatarUrl;
   const avatar =
-    typeof current?.avatar === 'string' && isTrustedAvatarUrl(current.avatar)
-      ? current.avatar
-      : undefined;
+    typeof current?.avatar === 'string' && avatarValid(current.avatar) ? current.avatar : undefined;
+  const maxNameLen = kick ? 100 : 25;
   const displayName =
-    typeof current?.displayName === 'string' && current.displayName.length <= 25
+    typeof current?.displayName === 'string' && current.displayName.length <= maxNameLen
       ? current.displayName
       : undefined;
+
   await updateTabBadge(tabId, blocked, state);
   return {
     state,
@@ -142,7 +206,7 @@ api.tabs.onUpdated.addListener((tabId, changeInfo) => {
     void clearTabBadge(tabId);
     return;
   }
-  if (changeInfo.url && !isTwitchUrl(changeInfo.url)) {
+  if (changeInfo.url && !isTwitchUrl(changeInfo.url) && !isKickUrl(changeInfo.url)) {
     void clearTabBadge(tabId);
   }
 });
@@ -150,7 +214,7 @@ api.tabs.onUpdated.addListener((tabId, changeInfo) => {
 api.runtime.onMessage.addListener((message, sender, reply) => {
   if (sender.id !== api.runtime.id || !message || typeof message !== 'object') return;
 
-  // Content script badge & counter updates from Twitch top frame.
+  // Content script badge & counter updates from Twitch or Kick top frame.
   if (message.type === 'badge' && sender.tab?.id !== undefined && sender.frameId === 0) {
     const blocked =
       typeof message.blocked === 'number' && Number.isFinite(message.blocked)
@@ -165,12 +229,26 @@ api.runtime.onMessage.addListener((message, sender, reply) => {
     const url = sender.tab.url ?? sender.url ?? '';
     addTotalBlocked(delta);
     void readSettings().then((settings) => {
-      const channel = channelFromUrl(url);
       let effectiveState: ProtectionState = rawState;
-      if (!settings.platforms.twitch || (!settings.stream && !settings.display)) {
-        effectiveState = 'off';
-      } else if (channel && settings.whitelist.includes(channel)) {
-        effectiveState = 'whitelisted';
+      if (isKickUrl(url)) {
+        const channel = kickChannelFromUrl(url);
+        const kickActive =
+          settings.platforms.kick &&
+          (settings.kick.live ||
+            settings.kick.vod ||
+            settings.kick.endStream ||
+            settings.kick.banners);
+        if (!kickActive) effectiveState = 'off';
+        else if (channel && settings.kick.whitelist.includes(channel)) {
+          effectiveState = 'whitelisted';
+        }
+      } else {
+        const channel = twitchChannelFromUrl(url);
+        if (!settings.platforms.twitch || (!settings.stream && !settings.display)) {
+          effectiveState = 'off';
+        } else if (channel && settings.whitelist.includes(channel)) {
+          effectiveState = 'whitelisted';
+        }
       }
       return updateTabBadge(tabId, blocked, effectiveState);
     });

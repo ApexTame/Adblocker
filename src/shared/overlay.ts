@@ -1,5 +1,5 @@
-import { formatTime } from '../../../shared/format.ts';
-import type { BlockSource } from '../../../shared/types.ts';
+import { formatTime } from './format.ts';
+import type { BlockSource } from './types.ts';
 
 declare const OVERLAY_HTML: string;
 declare const OVERLAY_CSS: string;
@@ -8,13 +8,15 @@ const fallbackLabels: Partial<Record<BlockSource, string>> = {
   backup: 'HD',
   archive: 'Archive',
   embed: 'HD',
+  live: 'Live',
+  vod: 'VOD',
 };
 
 let styles: CSSStyleSheet | undefined;
 
-export function mountOverlay(player: HTMLElement) {
+export function mountOverlay(player: HTMLElement, attribute = 'data-twitch-ad-overlay') {
   const host = document.createElement('div');
-  host.dataset.twitchAdOverlay = 'blocking';
+  host.setAttribute(attribute, 'blocking');
   const shadow = host.attachShadow({ mode: 'open' });
   if (!styles) {
     styles = new CSSStyleSheet();
@@ -25,7 +27,12 @@ export function mountOverlay(player: HTMLElement) {
   shadow.innerHTML = OVERLAY_HTML;
   const time = shadow.querySelector('time');
   const sourceEl = shadow.querySelector<HTMLElement>('[data-role="source"]');
-  if (getComputedStyle(player).position === 'static') player.dataset.twitchAdPosition = '';
+  const repositioned = getComputedStyle(player).position === 'static';
+  const previousPosition = player.style.position;
+  if (repositioned) {
+    player.dataset.twitchAdPosition = '';
+    player.style.position = 'relative';
+  }
   player.append(host);
 
   return {
@@ -41,7 +48,10 @@ export function mountOverlay(player: HTMLElement) {
     },
     remove() {
       host.remove();
-      delete player.dataset.twitchAdPosition;
+      if (repositioned) {
+        delete player.dataset.twitchAdPosition;
+        player.style.position = previousPosition;
+      }
     },
   };
 }

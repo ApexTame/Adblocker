@@ -6,7 +6,7 @@ import {
   fetchVodAccessToken,
   type GqlHeaders,
   type GqlTransport,
-} from './gql.ts';
+} from '../../../api/Twitch/gql.ts';
 import { closestVariant, isCleanBackup, isMediaHost, variants, type Variant } from './hls.ts';
 
 export interface BackupCandidate {

@@ -1,7 +1,7 @@
 import type { Activity } from '../../../shared/types.ts';
 import { createBackupPool, type BackupCandidate, type BackupPool } from './backups.ts';
 import { blankSegmentResponse, createBlankRegistry } from './blank.ts';
-import { isCsaiOrVodAdUrl, type GqlHeaders, type GqlTransport } from './gql.ts';
+import { isCsaiOrVodAdUrl, type GqlHeaders, type GqlTransport } from '../../../api/Twitch/gql.ts';
 import { isPlaylistHost, playlistKey, streamFromUrl, variants, type Variant } from './hls.ts';
 import { recovery } from './recovery.ts';
 

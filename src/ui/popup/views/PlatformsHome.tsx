@@ -1,4 +1,4 @@
-import { PLATFORMS, type PlatformId } from '../../../shared/platforms.ts';
+import { getPlatformInfo, PLATFORMS, type PlatformId } from '../../../shared/platforms.ts';
 import type { Settings } from '../../../shared/settings.ts';
 import { PlatformCard } from '../../components/PlatformCard.tsx';
 import { BrandMark } from '../../elements/BrandMark.tsx';
@@ -8,10 +8,10 @@ import { Icon } from '../../elements/Icon.tsx';
 
 interface PlatformsHomeProps {
   settings: Settings;
-  hasTwitchTab: boolean;
+  canReload: boolean;
+  changedPlatform?: 'twitch' | 'kick' | undefined;
   busy: boolean;
   error: string;
-  changed: boolean;
   onTogglePlatform: (id: PlatformId, enabled: boolean) => void;
   onOpenPlatform: (id: PlatformId) => void;
   onReload: () => void;
@@ -19,10 +19,10 @@ interface PlatformsHomeProps {
 
 export function PlatformsHome({
   settings,
-  hasTwitchTab,
+  canReload,
+  changedPlatform,
   busy,
   error,
-  changed,
   onTogglePlatform,
   onOpenPlatform,
   onReload,
@@ -54,10 +54,10 @@ export function PlatformsHome({
         </p>
       )}
 
-      {changed && (
+      {changedPlatform && (
         <div className="ta-notice" role="status">
-          <span>Reload Twitch to apply changes</span>
-          {hasTwitchTab && (
+          <span>Reload {getPlatformInfo(changedPlatform).name} to apply changes</span>
+          {canReload && (
             <Button variant="primary" onClick={onReload} disabled={busy}>
               <Icon name="reload" size={13} />
               Reload tab

@@ -1,6 +1,3 @@
-import { isActivity, isAdBlockedEvent, type Activity } from '../../../shared/types.ts';
-import { channelFromUrl } from '../channel.ts';
-import { isHermesHost, parseCommercialEvent } from '../playback/commercial.ts';
 import {
   extractGqlHeaders,
   GQL_URL,
@@ -8,7 +5,10 @@ import {
   isCsaiOrVodAdUrl,
   rewritePageTokenRequest,
   type GqlHeaders,
-} from '../playback/gql.ts';
+} from '../../../api/Twitch/gql.ts';
+import { isHermesHost, parseCommercialEvent } from '../../../api/Twitch/hermes.ts';
+import { isActivity, isAdBlockedEvent, type Activity } from '../../../shared/types.ts';
+import { channelFromUrl } from '../channel.ts';
 import { filterPlaylists, type Catalog } from '../playback/playback.ts';
 import { startGapJumper } from '../player/continuity.ts';
 import { shieldAdBreaks } from '../player/shield.ts';

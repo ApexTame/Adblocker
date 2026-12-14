@@ -70,28 +70,49 @@ function extensionBuildPlugin(): Plugin {
       );
 
       const overlayCss = compileScss('overlay.scss');
-      const workerSource = await bundleIife('src/platforms/Twitch/content/worker.ts', 'worker.js');
+      const [workerSource, kickWorkerSource] = await Promise.all([
+        bundleIife('src/platforms/Twitch/content/worker.ts', 'worker.js'),
+        bundleIife('src/platforms/Kick/content/worker.ts', 'kick-worker.js'),
+      ]);
 
-      const [pageJs, backgroundJs, bridgeJs, iconSvg, rulesJson, indexHtml, popupJs, popupCss] =
-        await Promise.all([
-          bundleIife('src/platforms/Twitch/content/page.ts', 'page.js', {
-            WORKER_SOURCE: JSON.stringify(workerSource),
-            OVERLAY_HTML: JSON.stringify(overlayHtml),
-            OVERLAY_CSS: JSON.stringify(overlayCss),
-          }),
-          bundleIife('src/background/background.ts', 'background.js'),
-          bundleIife('src/platforms/Twitch/content/bridge.ts', 'bridge.js'),
-          readFile(resolve(rootDir, 'src/assets/icons/mark.svg')),
-          readFile(resolve(rootDir, 'src/platforms/Twitch/rules.json')),
-          readFile(resolve(distDir, 'chromium/index.html')),
-          readFile(resolve(distDir, 'chromium/popup.js')),
-          readFile(resolve(distDir, 'chromium/popup.css')),
-        ]);
+      const [
+        pageJs,
+        kickPageJs,
+        backgroundJs,
+        bridgeJs,
+        kickBridgeJs,
+        iconSvg,
+        rulesJson,
+        indexHtml,
+        popupJs,
+        popupCss,
+      ] = await Promise.all([
+        bundleIife('src/platforms/Twitch/content/page.ts', 'page.js', {
+          WORKER_SOURCE: JSON.stringify(workerSource),
+          OVERLAY_HTML: JSON.stringify(overlayHtml),
+          OVERLAY_CSS: JSON.stringify(overlayCss),
+        }),
+        bundleIife('src/platforms/Kick/content/page.ts', 'kick-page.js', {
+          KICK_WORKER_SOURCE: JSON.stringify(kickWorkerSource),
+          OVERLAY_HTML: JSON.stringify(overlayHtml),
+          OVERLAY_CSS: JSON.stringify(overlayCss),
+        }),
+        bundleIife('src/background/background.ts', 'background.js'),
+        bundleIife('src/platforms/Twitch/content/bridge.ts', 'bridge.js'),
+        bundleIife('src/platforms/Kick/content/bridge.ts', 'kick-bridge.js'),
+        readFile(resolve(rootDir, 'src/assets/icons/mark.svg')),
+        readFile(resolve(rootDir, 'src/platforms/Twitch/rules.json')),
+        readFile(resolve(distDir, 'chromium/index.html')),
+        readFile(resolve(distDir, 'chromium/popup.js')),
+        readFile(resolve(distDir, 'chromium/popup.css')),
+      ]);
 
       const files: Record<string, Uint8Array> = {
         'page.js': Buffer.from(pageJs),
+        'kick-page.js': Buffer.from(kickPageJs),
         'background.js': Buffer.from(backgroundJs),
         'bridge.js': Buffer.from(bridgeJs),
+        'kick-bridge.js': Buffer.from(kickBridgeJs),
         'index.html': indexHtml,
         'popup.js': popupJs,
         'popup.css': popupCss,

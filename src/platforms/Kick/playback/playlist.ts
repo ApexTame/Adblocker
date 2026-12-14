@@ -1,0 +1,145 @@
+import type { BlockedAdSegment } from './types.ts';
+
+export interface KickPlaylistRewriteResult {
+  playlist: string;
+  segments: BlockedAdSegment[];
+}
+
+export function rewriteKickAds(
+  body: string,
+  source: string,
+  adDomains: readonly string[],
+  preserveTimeline = false,
+): KickPlaylistRewriteResult {
+  const unchanged: KickPlaylistRewriteResult = { playlist: body, segments: [] };
+
+  const isMediaPlaylist =
+    /^#EXTM3U(?:\r?\n|$)/u.test(body) &&
+    !/#EXT-X-(?:STREAM-INF|I-FRAME-STREAM-INF|MEDIA):/u.test(body);
+  if (!isMediaPlaylist) return unchanged;
+
+  const lines = body.replace(/\r\n?/gu, '\n').split('\n');
+  const isAdHost = (url: URL): boolean =>
+    adDomains.some((domain) => url.hostname === domain || url.hostname.endsWith(`.${domain}`));
+
+  interface MediaEntry {
+    startLine: number;
+    endLine: number;
+    url: URL;
+    duration: number;
+    isAd: boolean;
+  }
+
+  const entries: MediaEntry[] = [];
+  let entryStart = -1;
+  let entryDuration = Number.NaN;
+
+  try {
+    for (let index = 0; index < lines.length; index += 1) {
+      const trimmed = (lines[index] ?? '').trim();
+      if (trimmed.startsWith('#EXTINF:')) {
+        if (entryStart === -1) entryStart = index;
+        entryDuration = Number.parseFloat(trimmed.slice(8));
+      } else if (/^#EXT-X-(?:DISCONTINUITY$|PROGRAM-DATE-TIME:)/u.test(trimmed)) {
+        if (entryStart === -1) entryStart = index;
+      } else if (trimmed && !trimmed.startsWith('#')) {
+        if (entryStart === -1 || !Number.isFinite(entryDuration) || entryDuration <= 0) {
+          return unchanged;
+        }
+        const url = new URL(trimmed, source);
+        entries.push({
+          startLine: entryStart,
+          endLine: index,
+          url,
+          duration: entryDuration,
+          isAd: isAdHost(url),
+        });
+        entryStart = -1;
+        entryDuration = Number.NaN;
+      }
+    }
+  } catch {
+    return unchanged;
+  }
+
+  if (!entries.length || !entries.some((entry) => entry.isAd)) return unchanged;
+
+  const blockedSegments: BlockedAdSegment[] = entries
+    .filter((entry) => entry.isAd && entry.duration <= 600)
+    .map((entry) => ({
+      id: `${entry.url.hostname}${entry.url.pathname}`,
+      duration: entry.duration,
+    }));
+
+  const firstContentIndex = entries.findIndex((entry) => !entry.isAd);
+  const hasComplexTags =
+    /#EXT-X-(?:KEY|MAP|BYTERANGE|PART|PRELOAD-HINT|SKIP|DATERANGE|START|GAP|I-FRAMES-ONLY)(?::|\s|$)/u.test(
+      body,
+    );
+  const canTrimLeadingPreroll =
+    !preserveTimeline &&
+    !hasComplexTags &&
+    lines.includes('#EXT-X-ENDLIST') &&
+    firstContentIndex > 0 &&
+    entries.slice(firstContentIndex).every((entry) => !entry.isAd) &&
+    entries.every((entry) => /\.ts$/iu.test(entry.url.pathname));
+
+  if (canTrimLeadingPreroll) {
+    const removedLines = new Set<number>();
+    for (const entry of entries.slice(0, firstContentIndex)) {
+      for (let lineIndex = entry.startLine; lineIndex <= entry.endLine; lineIndex += 1) {
+        removedLines.add(lineIndex);
+      }
+    }
+
+    const output = lines.filter((_, index) => !removedLines.has(index));
+    const removedDiscontinuities = [...removedLines].filter(
+      (index) => (lines[index] ?? '').trim() === '#EXT-X-DISCONTINUITY',
+    ).length;
+
+    const sequenceAdjustments: ReadonlyArray<readonly [string, number]> = [
+      ['#EXT-X-MEDIA-SEQUENCE', firstContentIndex],
+      ['#EXT-X-DISCONTINUITY-SEQUENCE', removedDiscontinuities],
+    ];
+
+    for (const [tag, delta] of sequenceAdjustments) {
+      if (!delta) continue;
+      const lineIndex = output.findIndex((line) => line.startsWith(`${tag}:`));
+      const existingLine = lineIndex === -1 ? undefined : output[lineIndex];
+      const previous = existingLine === undefined ? 0 : Number(existingLine.slice(tag.length + 1));
+      if (
+        !Number.isSafeInteger(previous) ||
+        previous < 0 ||
+        !Number.isSafeInteger(previous + delta)
+      ) {
+        return unchanged;
+      }
+      if (lineIndex === -1) output.splice(1, 0, `${tag}:${delta}`);
+      else output[lineIndex] = `${tag}:${previous + delta}`;
+    }
+
+    return { playlist: output.join('\n'), segments: blockedSegments };
+  }
+
+  // Preserve encryption, byte ranges, and separate A/V timelines; IVS skips segments marked with #EXT-X-GAP.
+  const adEndLines = new Set(entries.filter((entry) => entry.isAd).map((entry) => entry.endLine));
+  const output = lines.flatMap((line, index) =>
+    adEndLines.has(index) && lines[index - 1]?.trim() !== '#EXT-X-GAP'
+      ? ['#EXT-X-GAP', line]
+      : [line],
+  );
+
+  const versionIndex = output.findIndex((line) => line.startsWith('#EXT-X-VERSION:'));
+  if (versionIndex === -1) {
+    output.splice(1, 0, '#EXT-X-VERSION:8');
+  } else {
+    const existingLine = output[versionIndex] ?? '';
+    const existingVersion = Number(existingLine.split(':')[1]) || 0;
+    output[versionIndex] = `#EXT-X-VERSION:${Math.max(8, existingVersion)}`;
+  }
+
+  return {
+    playlist: output.join('\n'),
+    segments: preserveTimeline ? [] : blockedSegments,
+  };
+}

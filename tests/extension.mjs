@@ -38,6 +38,68 @@ await context.route('https://**/*', async (route) => {
   if (url.startsWith('https://www.twitch.tv/') || url === 'https://example.org/') {
     return serve(mockPage, 'text/html');
   }
+  if (url === 'https://kick.com/streamer') {
+    return serve(
+      '<div id="channel-username">streamer</div><div class="kick-player" style="width:800px;height:450px"><video id="video-player"></video></div>',
+      'text/html',
+    );
+  }
+  if (url === 'https://kick.com/api/v2/channels/streamer') {
+    return serve(
+      JSON.stringify({
+        id: 10,
+        user_id: 20,
+        slug: 'streamer',
+        playback_url: 'https://test.us-west-2.playback.live-video.net/api/video/v1/streamer.m3u8',
+        livestream: { session_title: 'Live' },
+      }),
+      'application/json',
+    );
+  }
+  if (url === 'https://test.us-west-2.playback.live-video.net/api/video/v1/streamer.m3u8') {
+    return serve('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=6000000\n1080p.m3u8');
+  }
+  if (url === 'https://web.kick.com/api/v1/stream/10/playback') {
+    return serve(
+      JSON.stringify({
+        video_session: {
+          video_series: 'streamer',
+          video_stream_status: 'live',
+          auto_ads_enabled: true,
+        },
+        playback_url: {
+          live: 'https://web.kick.com/api/v1/stream/manifest.m3u8?ads=1',
+          imasdk: 'https://imasdk.googleapis.com/sdk.js',
+        },
+        video_player: {
+          ima_sdk: { initiate_sdk: true, sdk_available: true },
+          google_ads_sdk: { initiate_sdk: true, sdk_available: true },
+        },
+      }),
+      'application/json',
+    );
+  }
+  if (url === 'https://stream.kick.com/ivs/v1/10/media/hls/1080p.m3u8') {
+    return serve(
+      [
+        '#EXTM3U',
+        '#EXT-X-VERSION:3',
+        '#EXT-X-MEDIA-SEQUENCE:0',
+        '#EXTINF:5.0,',
+        'https://pubads.g.doubleclick.net/ad/preroll.ts',
+        '#EXT-X-DISCONTINUITY',
+        '#EXTINF:4.0,',
+        'https://stream.kick.com/ivs/v1/10/media/hls/clean0.ts',
+        '#EXT-X-ENDLIST',
+      ].join('\n'),
+    );
+  }
+  if (url === 'https://player.live-video.net/amazon-ivs-worker.js') {
+    return serve(
+      'onmessage = async ({ data }) => { postMessage(await (await fetch(data)).text()); };',
+      'application/javascript',
+    );
+  }
   if (url === 'https://gql.twitch.tv/gql') {
     const body = JSON.parse(req.postData() || '{}');
     if (body.variables?.playerType && !req.headers()['authorization']?.includes('backup-check')) {
@@ -99,9 +161,15 @@ try {
     worker.evaluate(async () =>
       (await chrome.scripting.getRegisteredContentScripts()).map((item) => item.id).sort(),
     );
-  for (let i = 0; i < 50 && (await registrations()).length !== 3; i++) await delay(100);
-  // Video and display blocking start enabled out of the box (no proxy needed).
-  assert.deepEqual(await registrations(), ['bridge', 'display', 'stream']);
+  for (let i = 0; i < 50 && (await registrations()).length !== 5; i++) await delay(100);
+  // Twitch and Kick blocking start enabled out of the box (no proxy needed).
+  assert.deepEqual(await registrations(), [
+    'bridge',
+    'display',
+    'kick-bridge',
+    'kick-page',
+    'stream',
+  ]);
 
   const matchedRules = await worker.evaluate(async () => {
     const matched = [];
@@ -222,21 +290,17 @@ try {
     'rgb(5, 5, 6)',
   );
 
-  // Platforms home shows Twitch enabled by default and Kick / Peacock disabled until toggled.
+  // Platforms home shows Twitch and Kick enabled by default and Peacock disabled until toggled.
   assert.equal(await popup.locator('#platform-twitch').isChecked(), true);
-  assert.equal(await popup.locator('#platform-kick').isChecked(), false);
+  assert.equal(await popup.locator('#platform-kick').isChecked(), true);
   assert.equal(await popup.locator('#platform-peacock').isChecked(), false);
-  assert.equal(await popup.getByRole('button', { name: 'Kick is disabled' }).isDisabled(), true);
   assert.equal(await popup.getByRole('button', { name: 'Peacock is disabled' }).isDisabled(), true);
 
-  // Enabling Kick lets the user click into its detail view and navigate back.
-  await popup.locator('#platform-kick').click();
-  await popup.waitForSelector('#platform-kick:enabled');
+  // Clicking enabled Kick opens the Kick settings view and navigates back cleanly.
   await popup.getByRole('button', { name: 'Open Kick settings' }).click();
-  await popup.getByText('Kick filters coming soon').waitFor();
+  await popup.getByRole('heading', { name: 'Kick', level: 1 }).waitFor();
+  await popup.getByText('End-of-stream ads').waitFor();
   await popup.getByRole('button', { name: 'Back to platforms' }).click();
-  await popup.locator('#platform-kick').click();
-  await popup.waitForSelector('#platform-kick:enabled');
 
   // Clicking enabled Twitch opens the Twitch detail view without green Active / Protected pills.
   await popup.getByRole('button', { name: 'Open Twitch settings' }).click();
@@ -258,7 +322,14 @@ try {
   };
   // Toggling Adblocker notification ON shows the notice immediately on an already-open tab (no reload needed).
   await toggle('indicator');
-  assert.deepEqual(await registrations(), ['bridge', 'display', 'indicator', 'stream']);
+  assert.deepEqual(await registrations(), [
+    'bridge',
+    'display',
+    'indicator',
+    'kick-bridge',
+    'kick-page',
+    'stream',
+  ]);
   await badge.getByText('Blocking ads').waitFor();
   await page.reload();
   let resetBadge = 'pending';
@@ -369,11 +440,11 @@ try {
   }
   assert.equal(hermesBadge, '1');
 
-  // Disabling Video ads + Display ads removes scripts & DNR rules cleanly.
+  // Disabling Twitch Video + Display removes Twitch scripts & DNR rules cleanly while keeping Kick active.
   await toggle('indicator');
   await toggle('display');
   await toggle('stream');
-  assert.deepEqual(await registrations(), []);
+  assert.deepEqual(await registrations(), ['kick-bridge', 'kick-page']);
   assert.deepEqual(
     await worker.evaluate(() => chrome.declarativeNetRequest.getEnabledRulesets()),
     [],
@@ -385,15 +456,88 @@ try {
   await popup.getByRole('button', { name: 'Open Twitch settings' }).click();
   await popup.getByText('Paused').waitFor();
 
-  // Re-enable both, verify master Twitch platform toggle disables & restores scripts cleanly.
+  // Re-enable Twitch, verify master Twitch & Kick platform toggles unregister & restore scripts cleanly.
   await toggle('stream');
   await toggle('display');
-  assert.deepEqual(await registrations(), ['bridge', 'display', 'stream']);
+  assert.deepEqual(await registrations(), [
+    'bridge',
+    'display',
+    'kick-bridge',
+    'kick-page',
+    'stream',
+  ]);
   await popup.getByRole('button', { name: 'Back to platforms' }).click();
   await toggle('platform-twitch');
-  assert.deepEqual(await registrations(), []);
+  assert.deepEqual(await registrations(), ['kick-bridge', 'kick-page']);
   await toggle('platform-twitch');
+  assert.deepEqual(await registrations(), [
+    'bridge',
+    'display',
+    'kick-bridge',
+    'kick-page',
+    'stream',
+  ]);
+
+  // Kick playback rewrite, IVS worker VOD ad trimming, and toolbar badge updates work on kick.com.
+  const kickPage = await context.newPage();
+  kickPage.on('pageerror', (error) => errors.push(error.message));
+  kickPage.setDefaultTimeout(5000);
+  await kickPage.goto('https://kick.com/streamer');
+  const kickPlayback = await kickPage.evaluate(async () => {
+    const res = await fetch('https://web.kick.com/api/v1/stream/10/playback');
+    return res.json();
+  });
+  assert.equal(
+    kickPlayback.playback_url.live,
+    'https://test.us-west-2.playback.live-video.net/api/video/v1/streamer.m3u8',
+  );
+  assert.equal(kickPlayback.video_session.auto_ads_enabled, false);
+  assert.equal(kickPlayback.video_player.ima_sdk.initiate_sdk, false);
+  assert.equal(kickPlayback.playback_url.imasdk, '');
+
+  const kickVodFiltered = await kickPage.evaluate(async () => {
+    const player = new Worker('https://player.live-video.net/amazon-ivs-worker.js');
+    try {
+      return await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('Kick IVS worker timed out')), 5000);
+        player.onmessage = ({ data }) => {
+          clearTimeout(timer);
+          resolve(data);
+        };
+        player.onerror = (event) => reject(new Error(event.message));
+        player.postMessage('https://stream.kick.com/ivs/v1/10/media/hls/1080p.m3u8');
+      });
+    } finally {
+      player.terminate();
+    }
+  });
+  assert.equal(kickVodFiltered.includes('doubleclick.net'), false);
+  assert.equal(kickVodFiltered.includes('clean0.ts'), true);
+
+  const kickTabId = await worker.evaluate(async () => {
+    const tabs = await chrome.tabs.query({ url: 'https://kick.com/*' });
+    return tabs[0]?.id;
+  });
+  assert.ok(typeof kickTabId === 'number');
+  let kickBadge = '';
+  for (let i = 0; i < 20; i++) {
+    kickBadge = await worker.evaluate((tabId) => chrome.action.getBadgeText({ tabId }), kickTabId);
+    if (kickBadge !== '') break;
+    await delay(100);
+  }
+  assert.ok(Number(kickBadge) >= 1);
+  await kickPage.close();
+
+  await toggle('platform-kick');
   assert.deepEqual(await registrations(), ['bridge', 'display', 'stream']);
+  await toggle('platform-kick');
+  assert.deepEqual(await registrations(), [
+    'bridge',
+    'display',
+    'kick-bridge',
+    'kick-page',
+    'stream',
+  ]);
   await page.goto('https://example.org/');
   assert.equal(await banner.isVisible(), true);
   let clearedBadge = 'pending';
