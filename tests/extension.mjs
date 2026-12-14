@@ -105,6 +105,12 @@ await context.route('https://**/*', async (route) => {
       ].join('\n'),
     );
   }
+  if (url === 'https://static.twitchcdn.net/assets/amazon-ivs-wasmworker.min-test.js') {
+    return serve(
+      'onmessage = async ({data}) => {if(data[0]) await fetch(data[0]); postMessage(await (await fetch(data[1])).text())};',
+      'application/javascript',
+    );
+  }
   if (url === 'https://player.live-video.net/amazon-ivs-worker.js') {
     return serve(
       'onmessage = async ({ data }) => { postMessage(await (await fetch(data)).text()); };',
@@ -490,12 +496,12 @@ try {
     clean,
   );
 
-  // Worker playlist blocking (including immediately-revoked Blob URL + page catalog lookup).
+  // Worker playlist blocking (Twitch IVS worker blob + immediately-revoked Blob URL + page catalog lookup).
   const fromWorker = (readMaster) =>
     page.evaluate(
       async ([masterUrl, track]) => {
         const js =
-          'onmessage = async ({data}) => {if(data[0]) await fetch(data[0]); postMessage(await (await fetch(data[1])).text())}';
+          'importScripts("https://static.twitchcdn.net/assets/amazon-ivs-wasmworker.min-test.js");';
         const url = URL.createObjectURL(new Blob([js], { type: 'application/javascript' }));
         const player = new Worker(url);
         URL.revokeObjectURL(url);
@@ -518,6 +524,107 @@ try {
   assert.equal(await fromWorker(true), clean);
   assert.equal(await fromWorker(false), clean);
   await badge.waitFor();
+
+  // Compatibility with third-party extensions: non-player/module workers stay untouched,
+  // outer Worker wrappers (e.g. quality/emote scripts) see Twitch's original 1-line blob and chain cleanly into our inner hook.
+  const compatChecks = await page.evaluate(
+    async ([masterUrl, track]) => {
+      // 1. Third-party classic blob worker (e.g. chat/emote decoder) must NOT get our state postMessage or fetch hook.
+      const thirdPartyJs =
+        'const seen = []; onmessage = ({ data }) => { seen.push(data); if (data && data.ping) postMessage(seen); };';
+      const thirdPartyUrl = URL.createObjectURL(
+        new Blob([thirdPartyJs], { type: 'application/javascript' }),
+      );
+      const thirdPartyWorker = new Worker(thirdPartyUrl);
+      const thirdPartySeen = await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('Third-party worker timed out')), 3000);
+        thirdPartyWorker.onmessage = ({ data }) => {
+          clearTimeout(timer);
+          resolve(data);
+        };
+        thirdPartyWorker.onerror = (event) => reject(new Error(event.message));
+        thirdPartyWorker.postMessage({ ping: true });
+      });
+      thirdPartyWorker.terminate();
+      URL.revokeObjectURL(thirdPartyUrl);
+
+      // 2. Module blob worker must pass straight through untouched.
+      const moduleJs = 'self.onmessage = ({ data }) => postMessage("mod:" + data);';
+      const moduleUrl = URL.createObjectURL(new Blob([moduleJs], { type: 'text/javascript' }));
+      const moduleWorker = new Worker(moduleUrl, { type: 'module' });
+      const moduleReply = await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('Module worker timed out')), 3000);
+        moduleWorker.onmessage = ({ data }) => {
+          clearTimeout(timer);
+          resolve(data);
+        };
+        moduleWorker.onerror = (event) => reject(new Error(event.message));
+        moduleWorker.postMessage('ok');
+      });
+      moduleWorker.terminate();
+      URL.revokeObjectURL(moduleUrl);
+
+      // 3. Outer Worker wrapper (loaded after us, like TAMQ/quality scripts) expects Twitch's 1-line blob,
+      // rewrites it via an iframe's URL.createObjectURL (bypassing our URL hook), and chains to super(wrappedUrl).
+      const prevWorker = globalThis.Worker;
+      const frame = document.createElement('iframe');
+      document.body.append(frame);
+      const frameCreateUrl = frame.contentWindow.URL.createObjectURL.bind(frame.contentWindow.URL);
+      let outerSawSingleLine = false;
+      class OuterExtWorker extends prevWorker {
+        constructor(url, opts) {
+          const xhr = new XMLHttpRequest();
+          xhr.open('GET', String(url), false);
+          xhr.send();
+          outerSawSingleLine = !xhr.responseText.includes('\n');
+          const wrapped = `// ${xhr.responseText}\n${xhr.responseText}`;
+          const wrappedUrl = frameCreateUrl(
+            new Blob([wrapped], { type: 'application/javascript' }),
+          );
+          super(wrappedUrl, opts);
+        }
+      }
+      globalThis.Worker = OuterExtWorker;
+
+      const rawUrl = frameCreateUrl(
+        new Blob(
+          [
+            'importScripts("https://static.twitchcdn.net/assets/amazon-ivs-wasmworker.min-test.js");',
+          ],
+          { type: 'application/javascript' },
+        ),
+      );
+      const chainedPlayer = new Worker(rawUrl);
+      const isSubclassInstance = chainedPlayer instanceof OuterExtWorker;
+      const chainedResult = await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('Chained player worker timed out')), 5000);
+        chainedPlayer.onmessage = ({ data }) => {
+          clearTimeout(timer);
+          resolve(data);
+        };
+        chainedPlayer.onerror = (event) => reject(new Error(event.message));
+        chainedPlayer.postMessage([masterUrl, track]);
+      });
+      chainedPlayer.terminate();
+      frame.contentWindow.URL.revokeObjectURL(rawUrl);
+      frame.remove();
+      globalThis.Worker = prevWorker;
+
+      return {
+        thirdPartySeen,
+        moduleReply,
+        outerSawSingleLine,
+        isSubclassInstance,
+        chainedResult,
+      };
+    },
+    [master, cdn + 'native.m3u8'],
+  );
+  assert.deepEqual(compatChecks.thirdPartySeen, [{ ping: true }]);
+  assert.equal(compatChecks.moduleReply, 'mod:ok');
+  assert.equal(compatChecks.outerSawSingleLine, true);
+  assert.equal(compatChecks.isSubclassInstance, true);
+  assert.equal(compatChecks.chainedResult, clean);
 
   // Hermes WebSocket commercial break surfaces badge + player notice even when embed playlist has zero ads.
   await page.reload();
