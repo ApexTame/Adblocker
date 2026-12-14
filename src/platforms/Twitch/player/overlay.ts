@@ -1,5 +1,5 @@
-import type { BlockSource } from '../common/activity.ts';
-import { formatTime } from '../common/format.ts';
+import { formatTime } from '../../../shared/format.ts';
+import type { BlockSource } from '../../../shared/types.ts';
 
 declare const OVERLAY_HTML: string;
 declare const OVERLAY_CSS: string;

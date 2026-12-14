@@ -1,5 +1,6 @@
-import { isActivity, isAdBlockedEvent, type Activity } from '../common/activity.ts';
-import { isHermesHost, parseCommercialEvent } from '../common/playback/commercial.ts';
+import { isActivity, isAdBlockedEvent, type Activity } from '../../../shared/types.ts';
+import { channelFromUrl } from '../channel.ts';
+import { isHermesHost, parseCommercialEvent } from '../playback/commercial.ts';
 import {
   extractGqlHeaders,
   GQL_URL,
@@ -7,9 +8,8 @@ import {
   isCsaiOrVodAdUrl,
   rewritePageTokenRequest,
   type GqlHeaders,
-} from '../common/playback/gql.ts';
-import { filterPlaylists, type Catalog } from '../common/playback/playback.ts';
-import { channelFromUrl } from '../common/settings.ts';
+} from '../playback/gql.ts';
+import { filterPlaylists, type Catalog } from '../playback/playback.ts';
 import { startGapJumper } from '../player/continuity.ts';
 import { shieldAdBreaks } from '../player/shield.ts';
 

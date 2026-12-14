@@ -1,0 +1,61 @@
+import type { PlatformId } from '../../shared/platforms.ts';
+
+interface PlatformIconProps {
+  id: PlatformId;
+  active?: boolean;
+  size?: number;
+}
+
+const MUTED = '#7c7c88';
+
+const PEACOCK_PETALS: readonly { cx: number; cy: number; angle: number; color: string }[] = [
+  { cx: 5.5, cy: 14.5, angle: -65, color: '#facc15' },
+  { cx: 7.4, cy: 10.2, angle: -38, color: '#fb923c' },
+  { cx: 10.5, cy: 7.6, angle: -13, color: '#f43f5e' },
+  { cx: 13.5, cy: 7.6, angle: 13, color: '#a855f7' },
+  { cx: 16.6, cy: 10.2, angle: 38, color: '#38bdf8' },
+  { cx: 18.5, cy: 14.5, angle: 65, color: '#22c55e' },
+];
+
+export function PlatformIcon({ id, active = true, size = 22 }: PlatformIconProps) {
+  if (id === 'twitch') {
+    const fill = active ? '#9146ff' : MUTED;
+    return (
+      <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none">
+        <path
+          d="M4.2 2L2 5.9V20h5.2v2.8L10 20h3.6l6.4-6.4V2H4.2zm14.1 10.7L15.5 15.5h-4.4l-2.8 2.8v-2.8H4.6V3.8h13.7v8.9z"
+          fill={fill}
+        />
+        <path d="M15.4 6.7h-1.8v5h1.8v-5zm-4.5 0H9.1v5h1.8v-5z" fill={fill} />
+      </svg>
+    );
+  }
+
+  if (id === 'kick') {
+    const fill = active ? '#53fc18' : MUTED;
+    return (
+      <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none">
+        <path
+          d="M4 3h5.2v5.4h2.2V6.2h2.2V3H20v6.2h-2.4v2.2h-2.2v1.2h2.2v2.2H20V21h-6.4v-3.2h-2.2v-2.2H9.2V21H4V3z"
+          fill={fill}
+        />
+      </svg>
+    );
+  }
+
+  return (
+    <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none">
+      {PEACOCK_PETALS.map((petal) => (
+        <ellipse
+          key={petal.angle}
+          cx={petal.cx}
+          cy={petal.cy}
+          rx={1.8}
+          ry={3.4}
+          transform={`rotate(${petal.angle} ${petal.cx} ${petal.cy})`}
+          fill={active ? petal.color : MUTED}
+        />
+      ))}
+    </svg>
+  );
+}

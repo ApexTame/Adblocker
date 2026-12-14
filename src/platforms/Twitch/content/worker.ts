@@ -1,5 +1,5 @@
-import type { GqlHeaders } from '../common/playback/gql.ts';
-import { filterPlaylists, type TrackMeta } from '../common/playback/playback.ts';
+import type { GqlHeaders } from '../playback/gql.ts';
+import { filterPlaylists, type TrackMeta } from '../playback/playback.ts';
 
 const send = globalThis.postMessage as (message: unknown, transfer?: Transferable[]) => void;
 

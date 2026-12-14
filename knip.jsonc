@@ -3,9 +3,9 @@
   "entry": [
     "manifest.ts",
     "src/background/background.ts",
-    "src/content/bridge.ts",
-    "src/content/page.ts",
-    "src/content/worker.ts",
+    "src/platforms/Twitch/content/bridge.ts",
+    "src/platforms/Twitch/content/page.ts",
+    "src/platforms/Twitch/content/worker.ts",
     "src/ui/popup/main.tsx",
     "tests/*.test.ts",
   ],

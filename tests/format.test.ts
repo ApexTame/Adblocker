@@ -5,7 +5,8 @@ import {
   formatChannelName,
   formatStatCount,
   formatTime,
-} from '../src/common/format.ts';
+} from '../src/shared/format.ts';
+import { parseSettings } from '../src/shared/settings.ts';
 
 test('formatBadgeCount formats toolbar counts compactly', () => {
   assert.equal(formatBadgeCount(0), '');
@@ -30,4 +31,43 @@ test('formatStatCount, formatTime, and formatChannelName stay clean across edge 
   assert.equal(formatChannelName('acie'), 'Acie');
   assert.equal(formatChannelName('KaiCenat'), 'KaiCenat');
   assert.equal(formatChannelName('  '), '');
+});
+
+test('parseSettings preserves legacy storage and validates multi-platform flags', () => {
+  assert.deepEqual(
+    parseSettings({ stream: true, display: false, indicator: true, whitelist: ['Demo'] }),
+    {
+      platforms: { twitch: true, kick: false, peacock: false },
+      stream: true,
+      display: false,
+      indicator: true,
+      whitelist: ['demo'],
+    },
+  );
+  assert.deepEqual(
+    parseSettings({
+      platforms: { twitch: false, kick: true, peacock: true },
+      stream: true,
+      display: true,
+      indicator: false,
+      whitelist: [],
+    }),
+    {
+      platforms: { twitch: false, kick: true, peacock: true },
+      stream: true,
+      display: true,
+      indicator: false,
+      whitelist: [],
+    },
+  );
+  assert.equal(
+    parseSettings({
+      platforms: { twitch: 'yes', kick: false, peacock: false },
+      stream: true,
+      display: true,
+      indicator: false,
+      whitelist: [],
+    }),
+    undefined,
+  );
 });

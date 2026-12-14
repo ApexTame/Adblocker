@@ -1,15 +1,11 @@
 import { useEffect, useState } from 'react';
-import type { TabStatus } from '../../common/activity.ts';
-import {
-  api,
-  channelFromUrl,
-  isTwitchUrl,
-  readSettings,
-  readTotalBlocked,
-  type Settings,
-} from '../../common/settings.ts';
+import { channelFromUrl, isTwitchUrl } from '../../platforms/Twitch/channel.ts';
+import { api } from '../../shared/api.ts';
+import type { PlatformId } from '../../shared/platforms.ts';
+import { readSettings, readTotalBlocked, type Settings } from '../../shared/settings.ts';
+import type { TabStatus } from '../../shared/types.ts';
 
-interface TwitchTab {
+export interface TwitchTab {
   id: number;
   channel: string | undefined;
   status?: TabStatus | undefined;
@@ -71,9 +67,20 @@ export function usePopupState() {
 
   async function update(patch: Partial<Settings>) {
     if (!settings || busy) return false;
-    const next = { ...settings, ...patch };
+    const next: Settings = {
+      ...settings,
+      ...patch,
+      platforms: patch.platforms
+        ? { ...settings.platforms, ...patch.platforms }
+        : settings.platforms,
+    };
+    const twitchToggled =
+      patch.platforms !== undefined && patch.platforms.twitch !== settings.platforms.twitch;
     const needsReload =
-      patch.stream !== undefined || patch.display !== undefined || patch.whitelist !== undefined;
+      twitchToggled ||
+      patch.stream !== undefined ||
+      patch.display !== undefined ||
+      patch.whitelist !== undefined;
     setBusy(true);
     setError('');
     try {
@@ -89,6 +96,11 @@ export function usePopupState() {
     }
   }
 
+  function togglePlatform(id: PlatformId, enabled: boolean) {
+    if (!settings) return Promise.resolve(false);
+    return update({ platforms: { ...settings.platforms, [id]: enabled } });
+  }
+
   async function reload() {
     if (!tab) return;
     try {
@@ -99,5 +111,5 @@ export function usePopupState() {
     }
   }
 
-  return { settings, tab, totalBlocked, busy, error, changed, update, reload };
+  return { settings, tab, totalBlocked, busy, error, changed, update, togglePlatform, reload };
 }

@@ -1,23 +1,26 @@
-import type { ProtectionState, TabStatus } from '../common/activity.ts';
+import { channelFromUrl, isTrustedAvatarUrl, isTwitchUrl } from '../platforms/Twitch/channel.ts';
+import { api } from '../shared/api.ts';
 import {
-  api,
-  channelFromUrl,
-  isTwitchUrl,
   parseSettings,
   readSettings,
   readTotalBlocked,
   writeTotalBlocked,
   type Settings,
-} from '../common/settings.ts';
+} from '../shared/settings.ts';
+import type { ProtectionState, TabStatus } from '../shared/types.ts';
 import { clearTabBadge, updateTabBadge } from './badge.ts';
 
-async function apply(settings: Settings) {
+async function applyTwitch(settings: Settings) {
   const existing = await api.scripting.getRegisteredContentScripts();
+  const twitchEnabled = settings.platforms.twitch;
+  const streamEnabled = twitchEnabled && settings.stream;
+  const displayEnabled = twitchEnabled && settings.display;
+
   for (const id of ['bridge', 'stream', 'display', 'indicator'] as const) {
     const enabled =
       id === 'display'
-        ? settings.display
-        : settings.stream && (id !== 'indicator' || settings.indicator);
+        ? displayEnabled
+        : streamEnabled && (id !== 'indicator' || settings.indicator);
     if (existing.some((script) => script.id === id) === enabled) continue;
     if (!enabled) {
       await api.scripting.unregisterContentScripts({ ids: [id] });
@@ -34,8 +37,9 @@ async function apply(settings: Settings) {
       },
     ]);
   }
+
   await api.declarativeNetRequest.updateEnabledRulesets(
-    settings.display ? { enableRulesetIds: ['display'] } : { disableRulesetIds: ['display'] },
+    displayEnabled ? { enableRulesetIds: ['display'] } : { disableRulesetIds: ['display'] },
   );
 }
 
@@ -47,13 +51,13 @@ function refresh(settings?: Settings) {
       const previous = await readSettings();
       try {
         const next = settings ?? previous;
-        await apply(next);
+        await applyTwitch(next);
         if (settings) {
           await api.storage.local.set(settings);
         }
         await syncBadgesForSettings(next);
       } catch (error) {
-        if (settings) await apply(previous);
+        if (settings) await applyTwitch(previous);
         throw error;
       }
     });
@@ -75,12 +79,11 @@ function addTotalBlocked(delta: number) {
 async function syncBadgesForSettings(settings: Settings) {
   try {
     const tabs = await api.tabs.query({ url: 'https://*.twitch.tv/*' });
+    const twitchActive = settings.platforms.twitch && (settings.stream || settings.display);
     for (const tab of tabs) {
       if (tab.id === undefined) continue;
       const channel = channelFromUrl(tab.url ?? '');
-      if (!settings.stream && !settings.display) {
-        await clearTabBadge(tab.id);
-      } else if (channel && settings.whitelist.includes(channel)) {
+      if (!twitchActive || (channel && settings.whitelist.includes(channel))) {
         await clearTabBadge(tab.id);
       }
     }
@@ -101,13 +104,12 @@ async function tabStatus(tabId: number): Promise<TabStatus> {
     .catch(() => undefined);
   const current = info?.channel === channel ? info : undefined;
   let state: ProtectionState = 'ready';
-  if (!settings.stream) state = 'off';
+  if (!settings.platforms.twitch || !settings.stream) state = 'off';
   else if (channel && settings.whitelist.includes(channel)) state = 'whitelisted';
   else if (current?.state === 'blocking') state = 'blocking';
   const blocked = typeof current?.blocked === 'number' ? current.blocked : 0;
   const avatar =
-    typeof current?.avatar === 'string' &&
-    /^https:\/\/(?:[\w-]+\.)*jtvnw\.net\//.test(current.avatar)
+    typeof current?.avatar === 'string' && isTrustedAvatarUrl(current.avatar)
       ? current.avatar
       : undefined;
   const displayName =
@@ -165,8 +167,11 @@ api.runtime.onMessage.addListener((message, sender, reply) => {
     void readSettings().then((settings) => {
       const channel = channelFromUrl(url);
       let effectiveState: ProtectionState = rawState;
-      if (!settings.stream && !settings.display) effectiveState = 'off';
-      else if (channel && settings.whitelist.includes(channel)) effectiveState = 'whitelisted';
+      if (!settings.platforms.twitch || (!settings.stream && !settings.display)) {
+        effectiveState = 'off';
+      } else if (channel && settings.whitelist.includes(channel)) {
+        effectiveState = 'whitelisted';
+      }
       return updateTabBadge(tabId, blocked, effectiveState);
     });
     return;

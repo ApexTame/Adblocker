@@ -1,17 +1,20 @@
 import { useEffect, useState } from 'react';
-import type { TabStatus } from '../../common/activity.ts';
-import { api, type Settings } from '../../common/settings.ts';
-import { Icon } from './Icon.tsx';
+import { api } from '../../shared/api.ts';
+import type { Settings } from '../../shared/settings.ts';
+import type { TabStatus } from '../../shared/types.ts';
+import { Button } from '../elements/Button.tsx';
+import { Icon } from '../elements/Icon.tsx';
 
 const manifest = api.runtime.getManifest();
 const browser = location.protocol === 'moz-extension:' ? 'Firefox' : 'Chromium';
 
 function buildDebugInfo(settings: Settings, status?: TabStatus) {
-  const { stream, display, indicator } = settings;
+  const { platforms, stream, display, indicator } = settings;
   // Never serialize the tab URL, channel name or whitelist.
   return {
     version: manifest.version,
     browser,
+    platforms,
     stream,
     display,
     indicator,
@@ -52,15 +55,14 @@ export function FooterBar({
 
   return (
     <footer className="ta-footer">
-      <button
-        type="button"
-        className="ta-footer-btn"
+      <Button
+        variant="ghost"
         onClick={copy}
         title="Copies version, settings and blocking counts only"
       >
         <Icon name={result === 'Copied' ? 'check' : 'copy'} size={13} />
         <span role="status">{result || 'Copy debug info'}</span>
-      </button>
+      </Button>
       <span className="ta-version">v{manifest.version}</span>
     </footer>
   );

@@ -216,11 +216,33 @@ try {
   popup.on('pageerror', (error) => errors.push(error.message));
   popup.setDefaultTimeout(5000);
   await popup.goto(worker.url().replace('background.js', 'index.html'));
-  await popup.getByText('Twitch Adblocker').waitFor();
+  await popup.getByText('Platforms').waitFor();
   assert.equal(
     await popup.evaluate(() => getComputedStyle(document.body).backgroundColor),
     'rgb(5, 5, 6)',
   );
+
+  // Platforms home shows Twitch enabled by default and Kick / Peacock disabled until toggled.
+  assert.equal(await popup.locator('#platform-twitch').isChecked(), true);
+  assert.equal(await popup.locator('#platform-kick').isChecked(), false);
+  assert.equal(await popup.locator('#platform-peacock').isChecked(), false);
+  assert.equal(await popup.getByRole('button', { name: 'Kick is disabled' }).isDisabled(), true);
+  assert.equal(await popup.getByRole('button', { name: 'Peacock is disabled' }).isDisabled(), true);
+
+  // Enabling Kick lets the user click into its detail view and navigate back.
+  await popup.locator('#platform-kick').click();
+  await popup.waitForSelector('#platform-kick:enabled');
+  await popup.getByRole('button', { name: 'Open Kick settings' }).click();
+  await popup.getByText('Kick filters coming soon').waitFor();
+  await popup.getByRole('button', { name: 'Back to platforms' }).click();
+  await popup.locator('#platform-kick').click();
+  await popup.waitForSelector('#platform-kick:enabled');
+
+  // Clicking enabled Twitch opens the Twitch detail view without green Active / Protected pills.
+  await popup.getByRole('button', { name: 'Open Twitch settings' }).click();
+  await popup.getByRole('heading', { name: 'Twitch', level: 1 }).waitFor();
+  assert.equal(await popup.getByText('Active', { exact: true }).count(), 0);
+  assert.equal(await popup.getByText('Protected', { exact: true }).count(), 0);
   assert.equal(await popup.getByText('Proxy settings').count(), 0);
   await popup.getByText('Adblocker notification').waitFor();
   await popup.getByRole('button', { name: 'Preview notification' }).click();
@@ -232,7 +254,7 @@ try {
 
   const toggle = async (id) => {
     await popup.locator('#' + id).click();
-    await popup.waitForSelector('input:enabled');
+    await popup.waitForSelector('#' + id + ':enabled');
   };
   // Toggling Adblocker notification ON shows the notice immediately on an already-open tab (no reload needed).
   await toggle('indicator');
@@ -360,11 +382,17 @@ try {
   assert.equal(await banner.isVisible(), true);
   assert.equal(await fromPage(), nativeMedia);
   await popup.reload();
+  await popup.getByRole('button', { name: 'Open Twitch settings' }).click();
   await popup.getByText('Paused').waitFor();
 
-  // Re-enable both and confirm non-Twitch pages remain untouched and clear the toolbar badge.
+  // Re-enable both, verify master Twitch platform toggle disables & restores scripts cleanly.
   await toggle('stream');
   await toggle('display');
+  assert.deepEqual(await registrations(), ['bridge', 'display', 'stream']);
+  await popup.getByRole('button', { name: 'Back to platforms' }).click();
+  await toggle('platform-twitch');
+  assert.deepEqual(await registrations(), []);
+  await toggle('platform-twitch');
   assert.deepEqual(await registrations(), ['bridge', 'display', 'stream']);
   await page.goto('https://example.org/');
   assert.equal(await banner.isVisible(), true);

@@ -1,5 +1,5 @@
-import type { Activity, BlockSource } from '../common/activity.ts';
-import { channelFromUrl } from '../common/settings.ts';
+import type { Activity, BlockSource } from '../../../shared/types.ts';
+import { channelFromUrl } from '../channel.ts';
 import { mountOverlay } from './overlay.ts';
 
 const PLAYER_SELECTOR =

@@ -1,6 +1,6 @@
-import type { ProtectionState } from '../common/activity.ts';
-import { formatBadgeCount } from '../common/format.ts';
-import { api } from '../common/settings.ts';
+import { api } from '../shared/api.ts';
+import { formatBadgeCount } from '../shared/format.ts';
+import type { ProtectionState } from '../shared/types.ts';
 
 const BG_DARK = '#09090b';
 const BG_BLOCKING = '#7c3aed';

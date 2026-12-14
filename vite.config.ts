@@ -70,19 +70,19 @@ function extensionBuildPlugin(): Plugin {
       );
 
       const overlayCss = compileScss('overlay.scss');
-      const workerSource = await bundleIife('src/content/worker.ts', 'worker.js');
+      const workerSource = await bundleIife('src/platforms/Twitch/content/worker.ts', 'worker.js');
 
       const [pageJs, backgroundJs, bridgeJs, iconSvg, rulesJson, indexHtml, popupJs, popupCss] =
         await Promise.all([
-          bundleIife('src/content/page.ts', 'page.js', {
+          bundleIife('src/platforms/Twitch/content/page.ts', 'page.js', {
             WORKER_SOURCE: JSON.stringify(workerSource),
             OVERLAY_HTML: JSON.stringify(overlayHtml),
             OVERLAY_CSS: JSON.stringify(overlayCss),
           }),
           bundleIife('src/background/background.ts', 'background.js'),
-          bundleIife('src/content/bridge.ts', 'bridge.js'),
+          bundleIife('src/platforms/Twitch/content/bridge.ts', 'bridge.js'),
           readFile(resolve(rootDir, 'src/assets/icons/mark.svg')),
-          readFile(resolve(rootDir, 'src/background/rules.json')),
+          readFile(resolve(rootDir, 'src/platforms/Twitch/rules.json')),
           readFile(resolve(distDir, 'chromium/index.html')),
           readFile(resolve(distDir, 'chromium/popup.js')),
           readFile(resolve(distDir, 'chromium/popup.css')),
@@ -95,9 +95,9 @@ function extensionBuildPlugin(): Plugin {
         'index.html': indexHtml,
         'popup.js': popupJs,
         'popup.css': popupCss,
-        'stream.css': Buffer.from(compileScss('stream.scss')),
-        'display.css': Buffer.from(compileScss('display.scss')),
-        'indicator.css': Buffer.from(compileScss('indicator.scss')),
+        'stream.css': Buffer.from(compileScss('Twitch/stream.scss')),
+        'display.css': Buffer.from(compileScss('Twitch/display.scss')),
+        'indicator.css': Buffer.from(compileScss('Twitch/indicator.scss')),
         'rules.json': rulesJson,
       };
 

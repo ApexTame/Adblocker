@@ -1,5 +1,7 @@
-import { isActivity, isAdBlockedEvent, type BlockSource } from '../common/activity.ts';
-import { api, channelFromUrl, readSettings, type Settings } from '../common/settings.ts';
+import { api } from '../../../shared/api.ts';
+import { readSettings, type Settings } from '../../../shared/settings.ts';
+import { isActivity, isAdBlockedEvent, type BlockSource } from '../../../shared/types.ts';
+import { channelFromUrl, isTrustedAvatarUrl } from '../channel.ts';
 
 interface ChannelStats {
   channel: string | undefined;
@@ -44,11 +46,12 @@ function syncChannel() {
 
 function pushSettings() {
   if (!settings) return;
+  const active = settings.platforms.twitch;
   window.postMessage(
     {
       twitchAdblockerSettings: {
-        stream: settings.stream,
-        indicator: settings.indicator,
+        stream: active && settings.stream,
+        indicator: active && settings.stream && settings.indicator,
         whitelist: settings.whitelist,
       },
     },
@@ -106,15 +109,6 @@ window.addEventListener('message', (event) => {
     if (changed) reportBadge(0);
   }
 });
-
-function isTrustedAvatarUrl(value: string): boolean {
-  if (!URL.canParse(value)) return false;
-  const url = new URL(value);
-  return (
-    url.protocol === 'https:' &&
-    (url.hostname === 'jtvnw.net' || url.hostname.endsWith('.jtvnw.net'))
-  );
-}
 
 function readChannelProfile(channel?: string): { avatar?: string; displayName?: string } {
   if (!channel) return {};

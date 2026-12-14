@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import type { BlockSource, TabStatus } from '../../common/activity.ts';
-import { formatChannelName, formatStatCount } from '../../common/format.ts';
-import { Icon } from './Icon.tsx';
-import { SectionCard } from './SectionCard.tsx';
+import { formatChannelName, formatStatCount } from '../../shared/format.ts';
+import type { BlockSource, TabStatus } from '../../shared/types.ts';
+import { Button } from '../elements/Button.tsx';
+import { Card } from '../elements/Card.tsx';
+import { Icon } from '../elements/Icon.tsx';
 
 const sourceLabels: Record<BlockSource, string> = {
   backup: 'HD Backup',
@@ -33,20 +34,18 @@ export function ChannelCard({
 }: ChannelCardProps) {
   const [failedAvatar, setFailedAvatar] = useState<string>();
 
-  const routeState = whitelisted ? 'whitelisted' : (status?.state ?? 'idle');
-  const routeLabel = whitelisted
-    ? 'Whitelisted'
-    : !hasTab
-      ? 'Standby'
-      : !status
-        ? 'Unavailable'
-        : status.state === 'off'
-          ? 'Video off'
-          : status.state === 'blocking'
-            ? status.source
-              ? sourceLabels[status.source]
-              : 'Blocking ads'
-            : 'Protected';
+  const chip = whitelisted
+    ? { state: 'whitelisted', label: 'Whitelisted' }
+    : status?.adPlaying
+      ? { state: 'alert', label: 'Ad playing' }
+      : status?.state === 'off'
+        ? { state: 'off', label: 'Video off' }
+        : status?.state === 'blocking'
+          ? {
+              state: 'blocking',
+              label: status.source ? sourceLabels[status.source] : 'Blocking ads',
+            }
+          : undefined;
 
   const channelLabel = channel ? formatChannelName(status?.displayName ?? channel) : undefined;
   const avatar = status?.avatar && status.avatar !== failedAvatar ? status.avatar : undefined;
@@ -54,7 +53,7 @@ export function ChannelCard({
   const countLabel = count === 1 ? '1 ad blocked' : `${formatStatCount(count)} ads blocked`;
 
   return (
-    <SectionCard label="Channel protection">
+    <Card label="Channel protection">
       <div className="ta-channel-body">
         <div className="ta-channel-identity">
           {channelLabel &&
@@ -77,24 +76,24 @@ export function ChannelCard({
             <span className="ta-channel-sub">{hasTab ? countLabel : `${countLabel} total`}</span>
           </div>
         </div>
-        <span className="ta-route-chip" data-state={routeState}>
-          {routeLabel}
-        </span>
+        {chip && (
+          <span className="ta-chip" data-state={chip.state}>
+            {chip.label}
+          </span>
+        )}
       </div>
 
       {channel && channelLabel && (
-        <button
-          type="button"
-          className="ta-card-action"
-          data-variant={whitelisted ? 'resume' : 'allow'}
+        <Button
+          variant={whitelisted ? 'row-accent' : 'row'}
           disabled={busy}
           title="Whitelisting allows video ads on this channel while display ad filtering stays active."
           onClick={onToggleWhitelist}
         >
           <Icon name={whitelisted ? 'protect' : 'allow'} size={15} />
           {whitelisted ? `Resume blocking on ${channelLabel}` : `Allow ads on ${channelLabel}`}
-        </button>
+        </Button>
       )}
-    </SectionCard>
+    </Card>
   );
 }

@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { findGapTarget } from '../src/player/continuity.ts';
-import type { Activity } from '../src/common/activity.ts';
-import type { BackupPool } from '../src/common/playback/backups.ts';
-import { recovery } from '../src/common/playback/recovery.ts';
+import { findGapTarget } from '../src/platforms/Twitch/player/continuity.ts';
+import type { BackupPool } from '../src/platforms/Twitch/playback/backups.ts';
+import { recovery } from '../src/platforms/Twitch/playback/recovery.ts';
+import type { Activity } from '../src/shared/types.ts';
 
 const cdn = 'https://test.playlist.ttvnw.net/';
 const variant = { url: cdn + 'source.m3u8', height: 1080, fps: 60, codec: 'avc', group: 'source' };

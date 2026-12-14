@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
+import { Card } from '../elements/Card.tsx';
+import { Icon } from '../elements/Icon.tsx';
 import { BlockingBadge } from './BlockingBadge.tsx';
-import { Icon } from './Icon.tsx';
-import { SectionCard } from './SectionCard.tsx';
 
 export function OverlayPreview() {
   const [seconds, setSeconds] = useState(0);
@@ -16,7 +16,7 @@ export function OverlayPreview() {
   }, []);
 
   return (
-    <SectionCard label="Notification preview" heading="Notification preview">
+    <Card label="Notification preview" heading="Notification preview">
       <div className="ta-preview-stage">
         <div className="ta-preview-top">
           <BlockingBadge seconds={seconds} sourceLabel="HD" />
@@ -32,6 +32,6 @@ export function OverlayPreview() {
           </span>
         </div>
       </div>
-    </SectionCard>
+    </Card>
   );
 }

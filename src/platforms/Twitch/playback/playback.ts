@@ -1,4 +1,4 @@
-import type { Activity } from '../activity.ts';
+import type { Activity } from '../../../shared/types.ts';
 import { createBackupPool, type BackupCandidate, type BackupPool } from './backups.ts';
 import { blankSegmentResponse, createBlankRegistry } from './blank.ts';
 import { isCsaiOrVodAdUrl, type GqlHeaders, type GqlTransport } from './gql.ts';

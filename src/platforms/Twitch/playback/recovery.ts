@@ -1,4 +1,4 @@
-import type { Activity, BlockSource } from '../activity.ts';
+import type { Activity, BlockSource } from '../../../shared/types.ts';
 import { isHdQuality, type BackupPool, type BackupResult } from './backups.ts';
 import {
   alignLive,

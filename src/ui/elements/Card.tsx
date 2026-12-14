@@ -1,12 +1,12 @@
 import type { ReactNode } from 'react';
 
-interface SectionCardProps {
+interface CardProps {
   label: string;
   heading?: string;
   children: ReactNode;
 }
 
-export function SectionCard({ label, heading, children }: SectionCardProps) {
+export function Card({ label, heading, children }: CardProps) {
   return (
     <section className="ta-section" aria-label={label}>
       {heading && <div className="ta-section-heading">{heading}</div>}

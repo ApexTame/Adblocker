@@ -1,4 +1,4 @@
-import { formatTime } from '../../common/format.ts';
+import { formatTime } from '../../shared/format.ts';
 
 interface BlockingBadgeProps {
   seconds?: number;

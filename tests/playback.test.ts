@@ -1,16 +1,16 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { Activity } from '../src/common/activity.ts';
-import { isHermesHost, parseCommercialEvent } from '../src/common/playback/commercial.ts';
-import { isCsaiOrVodAdUrl, rewritePageTokenRequest } from '../src/common/playback/gql.ts';
+import { isHermesHost, parseCommercialEvent } from '../src/platforms/Twitch/playback/commercial.ts';
+import { isCsaiOrVodAdUrl, rewritePageTokenRequest } from '../src/platforms/Twitch/playback/gql.ts';
 import {
   archiveWindow,
   detectAds,
   hasAds,
   playlistKey,
   streamFromUrl,
-} from '../src/common/playback/hls.ts';
-import { filterPlaylists } from '../src/common/playback/playback.ts';
+} from '../src/platforms/Twitch/playback/hls.ts';
+import { filterPlaylists } from '../src/platforms/Twitch/playback/playback.ts';
+import type { Activity } from '../src/shared/types.ts';
 
 const origin = 'https://usher.ttvnw.net/api/v2/channel/hls/';
 const cdn = 'https://test.playlist.ttvnw.net/v1/playlist/';

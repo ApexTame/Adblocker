@@ -1,5 +1,7 @@
 import {
   Check,
+  ChevronLeft,
+  ChevronRight,
   Copy,
   Eye,
   EyeOff,
@@ -23,6 +25,8 @@ const icons = {
   reload: RotateCw,
   shield: ShieldCheck,
   volume: Volume2,
+  back: ChevronLeft,
+  chevronRight: ChevronRight,
 } as const;
 
 type IconName = keyof typeof icons;
