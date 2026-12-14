@@ -19,7 +19,7 @@ export function OverlayPreview() {
     <Card label="Notification preview" heading="Notification preview">
       <div className="ta-preview-stage">
         <div className="ta-preview-top">
-          <BlockingBadge seconds={seconds} sourceLabel="HD" />
+          <BlockingBadge seconds={seconds} />
         </div>
         <div className="ta-preview-chrome" aria-hidden="true">
           <span className="ta-preview-live">

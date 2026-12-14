@@ -59,15 +59,6 @@ $font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     color: var(--ta-text);
   }
 
-  &-tag {
-    color: var(--ta-accent-soft);
-    font-weight: 600;
-
-    &[hidden] {
-      display: none;
-    }
-  }
-
   time {
     font-family: $font-mono;
     font-size: 11px;

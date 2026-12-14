@@ -361,7 +361,7 @@ try {
   await popup.getByText('Adblocker notification').waitFor();
   await popup.getByRole('button', { name: 'Preview notification' }).click();
   await popup.locator('.ta-badge time').waitFor();
-  await popup.locator('.ta-badge').getByText('HD').waitFor();
+  assert.equal(await popup.locator('.ta-badge').getByText('HD').count(), 0);
   assert.equal(await popup.locator('.ta-badge svg').count(), 0);
   assert.equal(await popup.locator('.ta-badge-pulse').count(), 0);
   await popup.getByRole('button', { name: 'Close preview' }).click();
@@ -480,7 +480,7 @@ try {
     ws.close();
   });
   await badge.getByText('Blocking ads').waitFor();
-  await badge.getByText('HD').waitFor();
+  assert.equal(await badge.getByText('HD').count(), 0);
   let hermesBadge = '';
   for (let i = 0; i < 20; i++) {
     hermesBadge = await worker.evaluate(

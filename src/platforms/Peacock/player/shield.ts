@@ -1,5 +1,5 @@
 import { mountOverlay } from '../../../shared/overlay.ts';
-import type { Activity, BlockSource } from '../../../shared/types.ts';
+import type { Activity } from '../../../shared/types.ts';
 import { peacockAssetFromUrl } from '../channel.ts';
 
 function mainPeacockPlayer(): HTMLElement | undefined {
@@ -38,8 +38,6 @@ export function createPeacockShield(): PeacockShield {
         id: string;
         start: number;
         expires: number;
-        source: BlockSource | undefined;
-        quality: string | undefined;
       }
     | undefined;
   let overlay: ReturnType<typeof mountOverlay> | undefined;
@@ -78,7 +76,7 @@ export function createPeacockShield(): PeacockShield {
       overlay?.remove();
       overlay = mountOverlay(player, 'data-peacock-ad-overlay');
     }
-    overlay.update(activity.start, activity.source, activity.quality);
+    overlay.update(activity.start);
   }
 
   window.addEventListener('pagehide', clear);
@@ -107,8 +105,6 @@ export function createPeacockShield(): PeacockShield {
         id: event.id,
         start: activity?.id === event.id ? activity.start : now,
         expires: now + 6_000,
-        source: event.source,
-        quality: event.quality,
       };
       if (timer === undefined) timer = window.setInterval(sync, 250);
       sync();

@@ -1,5 +1,5 @@
 import { mountOverlay } from '../../../shared/overlay.ts';
-import type { Activity, BlockSource } from '../../../shared/types.ts';
+import type { Activity } from '../../../shared/types.ts';
 import { channelFromUrl } from '../channel.ts';
 
 const PLAYER_SELECTOR =
@@ -41,8 +41,6 @@ export function shieldAdBreaks(): AdBreakShield {
         id: string;
         start: number;
         expires: number;
-        source: BlockSource | undefined;
-        quality: string | undefined;
       }
     | undefined;
   let overlay: ReturnType<typeof mountOverlay> | undefined;
@@ -90,7 +88,7 @@ export function shieldAdBreaks(): AdBreakShield {
       overlay = player ? mountOverlay(player) : undefined;
     }
 
-    overlay?.update(activity.start, activity.source, activity.quality);
+    overlay?.update(activity.start);
     timer = window.setTimeout(update, 500);
   }
 
@@ -109,7 +107,7 @@ export function shieldAdBreaks(): AdBreakShield {
       }
     },
 
-    report({ id, state, source, quality }: Activity) {
+    report({ id, state }: Activity) {
       if (!matchesChannel(id)) return;
       if (state === 'idle') return clear();
 
@@ -118,8 +116,6 @@ export function shieldAdBreaks(): AdBreakShield {
         id,
         start: activity?.id === id ? activity.start : now,
         expires: now + 12000,
-        source: source ?? activity?.source,
-        quality: quality ?? activity?.quality,
       };
 
       if (isEnabled()) update();
