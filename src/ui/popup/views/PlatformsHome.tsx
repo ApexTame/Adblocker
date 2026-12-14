@@ -3,6 +3,9 @@ import type { Settings } from '../../../shared/settings.ts';
 import { PlatformCard } from '../../components/PlatformCard.tsx';
 import { ReloadNotice } from '../../components/ReloadNotice.tsx';
 import { BrandMark } from '../../elements/BrandMark.tsx';
+import { Icon } from '../../elements/Icon.tsx';
+
+const GITHUB_URL = 'https://github.com/ApexTame/Adblocker';
 
 interface PlatformsHomeProps {
   settings: Settings;
@@ -34,9 +37,21 @@ export function PlatformsHome({
           <BrandMark />
           <h1>Platforms</h1>
         </div>
-        <span className="ta-home-count">
-          {activeCount === 0 ? 'All off' : `${activeCount} active`}
-        </span>
+        <div className="ta-home-actions">
+          <span className="ta-home-count">
+            {activeCount === 0 ? 'All off' : `${activeCount} active`}
+          </span>
+          <a
+            className="ta-icon-link"
+            href={GITHUB_URL}
+            target="_blank"
+            rel="noreferrer"
+            aria-label="GitHub repository"
+            title="GitHub"
+          >
+            <Icon name="github" size={15} />
+          </a>
+        </div>
       </header>
 
       <section className="ta-platform-list" aria-label="Platforms">
