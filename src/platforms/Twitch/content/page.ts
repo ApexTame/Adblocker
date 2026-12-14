@@ -7,11 +7,11 @@ import {
   type GqlHeaders,
 } from '../../../api/Twitch/gql.ts';
 import { isHermesHost, parseCommercialEvent } from '../../../api/Twitch/hermes.ts';
+import { createAdShield } from '../../../shared/overlay.ts';
 import { isActivity, isAdBlockedEvent, type Activity } from '../../../shared/types.ts';
 import { channelFromUrl } from '../channel.ts';
 import { filterPlaylists, type Catalog } from '../playback/playback.ts';
 import { startGapJumper } from '../player/continuity.ts';
-import { shieldAdBreaks } from '../player/shield.ts';
 
 declare const WORKER_SOURCE: string;
 
@@ -19,7 +19,11 @@ const catalog: Catalog = new Map();
 const capturedHeaders: GqlHeaders = {};
 const workers = new Set<Worker>();
 const rewrittenChannels = new Set<string>();
-const shield = shieldAdBreaks();
+const shield = createAdShield({
+  currentId: () => channelFromUrl(location.href),
+  ttlMs: 12_000,
+  readCssEnabled: true,
+});
 
 let whitelist = new Set<string>();
 let activeCommercial: { channel: string; heartbeat: number; endTimer: number } | undefined;

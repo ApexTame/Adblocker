@@ -322,7 +322,7 @@ try {
   assert.equal(counters.displayName, 'demo');
 
   // Badge stays hidden by default so viewing is completely unobstructed.
-  const badge = page.locator('[data-twitch-ad-overlay="blocking"]');
+  const badge = page.locator('[data-ta-ad-overlay="blocking"]');
   assert.equal(await badge.count(), 0);
 
   const popup = await context.newPage();

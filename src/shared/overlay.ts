@@ -1,13 +1,26 @@
 import { formatTime } from './format.ts';
+import type { Activity } from './types.ts';
 
 declare const OVERLAY_HTML: string;
 declare const OVERLAY_CSS: string;
 
+export const OVERLAY_ATTR = 'data-ta-ad-overlay';
+
+const PLAYER_CONTAINER_SELECTOR = [
+  '.video-player__container',
+  '[data-a-target="video-player"]',
+  '.video-player',
+  '.persistent-player',
+  '[class*="playback-container"]',
+  '[class*="video-player"]',
+  '[data-testid*="player"]',
+].join(', ');
+
 let styles: CSSStyleSheet | undefined;
 
-export function mountOverlay(player: HTMLElement, attribute = 'data-twitch-ad-overlay') {
+function mountOverlay(player: HTMLElement) {
   const host = document.createElement('div');
-  host.setAttribute(attribute, 'blocking');
+  host.setAttribute(OVERLAY_ATTR, 'blocking');
   const shadow = host.attachShadow({ mode: 'open' });
   if (!styles) {
     styles = new CSSStyleSheet();
@@ -38,5 +51,135 @@ export function mountOverlay(player: HTMLElement, attribute = 'data-twitch-ad-ov
         player.style.position = previousPosition;
       }
     },
+  };
+}
+
+function findActivePlayer(): HTMLElement | undefined {
+  const fullscreen = document.fullscreenElement;
+  let selected: HTMLElement | undefined;
+  let area = 0;
+
+  for (const video of document.querySelectorAll('video')) {
+    const container =
+      fullscreen instanceof HTMLElement && fullscreen.contains(video)
+        ? fullscreen
+        : (video.closest<HTMLElement>(PLAYER_CONTAINER_SELECTOR) ?? video.parentElement);
+    if (!container) continue;
+    const rect = container.getBoundingClientRect();
+    const size = rect.width * rect.height;
+    if (size > area) {
+      selected = container;
+      area = size;
+    }
+  }
+  return selected;
+}
+
+export interface AdShield {
+  report(activity: Activity): void;
+  setEnabled(value: boolean): void;
+  clear(): void;
+}
+
+interface AdShieldOptions {
+  currentId?: () => string | undefined;
+  fallbackId?: string;
+  ttlMs?: number;
+  readCssEnabled?: boolean;
+}
+
+export function createAdShield({
+  currentId,
+  fallbackId,
+  ttlMs = 6_000,
+  readCssEnabled = false,
+}: AdShieldOptions = {}): AdShield {
+  let enabled: boolean | undefined = readCssEnabled ? undefined : false;
+  let activity: { id: string; start: number; expires: number } | undefined;
+  let overlay: ReturnType<typeof mountOverlay> | undefined;
+  let timer: number | undefined;
+
+  function isEnabled(): boolean {
+    if (enabled !== undefined) return enabled;
+    if (!readCssEnabled || !document.documentElement) return false;
+    return (
+      getComputedStyle(document.documentElement).getPropertyValue('--ta-show-badge').trim() === '1'
+    );
+  }
+
+  function hideOverlay() {
+    window.clearInterval(timer);
+    timer = undefined;
+    overlay?.remove();
+    overlay = undefined;
+  }
+
+  function clear() {
+    hideOverlay();
+    activity = undefined;
+  }
+
+  function matchesRoute(id: string): boolean {
+    if (!currentId) return true;
+    const current = currentId();
+    return !current || id === fallbackId || current === id;
+  }
+
+  function sync() {
+    if (!activity || performance.now() > activity.expires || !matchesRoute(activity.id)) {
+      clear();
+      return;
+    }
+    if (!isEnabled()) {
+      hideOverlay();
+      return;
+    }
+    const player = findActivePlayer();
+    if (!player) {
+      overlay?.remove();
+      overlay = undefined;
+      return;
+    }
+    if (!overlay?.attached(player)) {
+      overlay?.remove();
+      overlay = mountOverlay(player);
+    }
+    overlay.update(activity.start);
+  }
+
+  window.addEventListener('pagehide', clear);
+  window.addEventListener('popstate', sync);
+  document.addEventListener('fullscreenchange', sync);
+  window.navigation?.addEventListener('currententrychange', sync);
+
+  return {
+    setEnabled(value: boolean) {
+      if (enabled === value) return;
+      enabled = value;
+      if (!value) {
+        hideOverlay();
+      } else if (activity) {
+        if (timer === undefined) timer = window.setInterval(sync, 250);
+        sync();
+      }
+    },
+    report(event: Activity) {
+      if (!matchesRoute(event.id)) return;
+      if (event.state !== 'blocking') {
+        if (activity?.id === event.id) clear();
+        return;
+      }
+      const now = performance.now();
+      activity = {
+        id: event.id,
+        start: activity?.id === event.id ? activity.start : now,
+        expires: now + ttlMs,
+      };
+      if (isEnabled()) {
+        if (timer === undefined) timer = window.setInterval(sync, 250);
+        sync();
+      }
+    },
+    clear,
   };
 }

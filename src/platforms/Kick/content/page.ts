@@ -1,3 +1,4 @@
+import { createAdShield } from '../../../shared/overlay.ts';
 import type { Activity } from '../../../shared/types.ts';
 import { getKickRoute, kickChannelFromUrl } from '../channel.ts';
 import { installKickPlaybackInterceptor } from '../playback/playbackInterceptor.ts';
@@ -12,26 +13,27 @@ import {
   type KickWorkerSettings,
 } from '../playback/types.ts';
 import { startKickNativeBlocker } from '../player/nativeBlocker.ts';
-import { createKickShield } from '../player/shield.ts';
 
 declare const KICK_WORKER_SOURCE: string;
 
 const CACHE_KEY = 'ta-kick-preferences';
 const IVS_WORKER_PATTERN = /(?:amazon[-.]ivs|ivs[^/]*worker|worker[^/]*ivs)/iu;
 
+function defaultKickPreferences(): KickPreferences {
+  return {
+    live: true,
+    vod: true,
+    endStream: true,
+    banners: true,
+    indicator: false,
+    whitelist: [],
+  };
+}
+
 function readCachedPreferences(): KickPreferences {
   try {
     const raw = window.localStorage.getItem(CACHE_KEY);
-    if (!raw) {
-      return {
-        live: true,
-        vod: true,
-        endStream: true,
-        banners: true,
-        indicator: false,
-        whitelist: [],
-      };
-    }
+    if (!raw) return defaultKickPreferences();
     const parsed = JSON.parse(raw) as Partial<KickPreferences>;
     return {
       live: parsed.live === true,
@@ -44,14 +46,7 @@ function readCachedPreferences(): KickPreferences {
         : [],
     };
   } catch {
-    return {
-      live: true,
-      vod: true,
-      endStream: true,
-      banners: true,
-      indicator: false,
-      whitelist: [],
-    };
+    return defaultKickPreferences();
   }
 }
 
@@ -103,7 +98,7 @@ function isValidWorkerReport(value: unknown): value is KickWorkerReport {
 let preferences = readCachedPreferences();
 let cancellation = new AbortController();
 let nativeBlocker: ReturnType<typeof startKickNativeBlocker> | undefined;
-const shield = createKickShield();
+const shield = createAdShield({ currentId: () => kickChannelFromUrl(location.href) });
 shield.setEnabled(preferences.indicator && (preferences.live || preferences.vod));
 
 const policy = (channel: string) => resolveKickPolicy(preferences, channel);

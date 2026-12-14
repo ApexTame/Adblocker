@@ -1,10 +1,9 @@
 import { getPlatformInfo, PLATFORMS, type PlatformId } from '../../../shared/platforms.ts';
 import type { Settings } from '../../../shared/settings.ts';
 import { PlatformCard } from '../../components/PlatformCard.tsx';
+import { ReloadNotice } from '../../components/ReloadNotice.tsx';
 import { BrandMark } from '../../elements/BrandMark.tsx';
-import { Button } from '../../elements/Button.tsx';
 import { Divider } from '../../elements/Divider.tsx';
-import { Icon } from '../../elements/Icon.tsx';
 
 interface PlatformsHomeProps {
   settings: Settings;
@@ -48,23 +47,14 @@ export function PlatformsHome({
         ))}
       </section>
 
-      {error && (
-        <p className="ta-error" role="alert">
-          {error}
-        </p>
-      )}
-
-      {changedPlatform && (
-        <div className="ta-notice" role="status">
-          <span>Reload {getPlatformInfo(changedPlatform).name} to apply changes</span>
-          {canReload && (
-            <Button variant="primary" onClick={onReload} disabled={busy}>
-              <Icon name="reload" size={13} />
-              Reload tab
-            </Button>
-          )}
-        </div>
-      )}
+      <ReloadNotice
+        platformName={changedPlatform ? getPlatformInfo(changedPlatform).name : undefined}
+        error={error}
+        showReload={Boolean(changedPlatform)}
+        canReload={canReload}
+        busy={busy}
+        onReload={onReload}
+      />
     </main>
   );
 }

@@ -5,6 +5,7 @@ import { ChannelCard } from '../../components/ChannelCard.tsx';
 import { FooterBar } from '../../components/FooterBar.tsx';
 import { OverlayPreview } from '../../components/OverlayPreview.tsx';
 import { PlatformHeader } from '../../components/PlatformHeader.tsx';
+import { ReloadNotice } from '../../components/ReloadNotice.tsx';
 import { SettingRow } from '../../components/SettingRow.tsx';
 import { Button } from '../../elements/Button.tsx';
 import { Card } from '../../elements/Card.tsx';
@@ -118,23 +119,14 @@ export function TwitchView({
         </Button>
       </Card>
 
-      {error && (
-        <p className="ta-error" role="alert">
-          {error}
-        </p>
-      )}
-
-      {changed && (
-        <div className="ta-notice" role="status">
-          <span>Reload Twitch to apply changes</span>
-          {tab && (
-            <Button variant="primary" onClick={onReload} disabled={busy}>
-              <Icon name="reload" size={13} />
-              Reload tab
-            </Button>
-          )}
-        </div>
-      )}
+      <ReloadNotice
+        platformName="Twitch"
+        error={error}
+        showReload={changed}
+        canReload={Boolean(tab)}
+        busy={busy}
+        onReload={onReload}
+      />
 
       <FooterBar settings={settings} status={status} />
     </main>

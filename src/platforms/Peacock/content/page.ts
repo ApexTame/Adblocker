@@ -1,9 +1,9 @@
+import { createAdShield } from '../../../shared/overlay.ts';
 import type { Activity } from '../../../shared/types.ts';
 import { peacockAssetFromUrl } from '../channel.ts';
 import { installPeacockCvsdkHook } from '../playback/cvsdkHook.ts';
 import { installPeacockNetworkHook } from '../playback/networkHook.ts';
 import type { PeacockBlockEvent, PeacockRuntimeConfig } from '../playback/types.ts';
-import { createPeacockShield } from '../player/shield.ts';
 
 const CONFIG_CACHE_KEY = 'ta_peacock_settings_cache';
 
@@ -38,7 +38,10 @@ function writeCachedConfig(config: PeacockRuntimeConfig): void {
 }
 
 let runtimeConfig: PeacockRuntimeConfig = readCachedConfig();
-const shield = createPeacockShield();
+const shield = createAdShield({
+  currentId: () => peacockAssetFromUrl(location.href),
+  fallbackId: 'peacock',
+});
 shield.setEnabled(runtimeConfig.indicator);
 
 let lastReportedKey = '';

@@ -25,6 +25,68 @@ import {
 import type { ProtectionState, TabStatus } from '../shared/types.ts';
 import { clearTabBadge, updateTabBadge } from './badge.ts';
 
+function platformFromUrl(url: string): PlatformId | undefined {
+  if (isTwitchUrl(url)) return 'twitch';
+  if (isKickUrl(url)) return 'kick';
+  if (isPeacockUrl(url)) return 'peacock';
+  return undefined;
+}
+
+function channelForTab(platform: PlatformId, url: string): string | undefined {
+  if (platform === 'kick') return kickChannelFromUrl(url);
+  if (platform === 'peacock') return peacockAssetFromUrl(url);
+  return twitchChannelFromUrl(url);
+}
+
+function isPlatformActive(
+  platform: PlatformId,
+  settings: Settings,
+  includeDisplay = true,
+): boolean {
+  if (!settings.platforms[platform]) return false;
+  if (platform === 'kick') {
+    const { live, vod, endStream, banners } = settings.kick;
+    return live || vod || endStream || banners;
+  }
+  if (platform === 'peacock') {
+    return settings.peacock.vod || settings.peacock.live;
+  }
+  return includeDisplay ? settings.stream || settings.display : settings.stream;
+}
+
+function isWhitelisted(
+  platform: PlatformId,
+  settings: Settings,
+  channel: string | undefined,
+): boolean {
+  if (!channel) return false;
+  if (platform === 'kick') return settings.kick.whitelist.includes(channel);
+  if (platform === 'twitch') return settings.whitelist.includes(channel);
+  return false;
+}
+
+function resolveProtectionState(
+  platform: PlatformId,
+  settings: Settings,
+  channel: string | undefined,
+  blocking: boolean,
+  includeDisplay: boolean,
+): ProtectionState {
+  if (!isPlatformActive(platform, settings, includeDisplay)) return 'off';
+  if (isWhitelisted(platform, settings, channel)) return 'whitelisted';
+  return blocking ? 'blocking' : 'ready';
+}
+
+function isTrustedPlatformAvatar(platform: PlatformId, url: string): boolean {
+  if (platform === 'kick') return isTrustedKickAvatarUrl(url);
+  if (platform === 'peacock') return isTrustedPeacockAvatarUrl(url);
+  return isTrustedTwitchAvatarUrl(url);
+}
+
+function sanitizeCount(raw: unknown): number {
+  return typeof raw === 'number' && Number.isFinite(raw) ? Math.max(0, Math.floor(raw)) : 0;
+}
+
 async function syncScript(
   existing: chrome.scripting.RegisteredContentScript[],
   id: string,
@@ -42,9 +104,8 @@ async function syncScript(
 async function apply(settings: Settings) {
   const existing = await api.scripting.getRegisteredContentScripts();
 
-  const twitchEnabled = settings.platforms.twitch;
-  const twitchStream = twitchEnabled && settings.stream;
-  const twitchDisplay = twitchEnabled && settings.display;
+  const twitchStream = settings.platforms.twitch && settings.stream;
+  const twitchDisplay = settings.platforms.twitch && settings.display;
 
   for (const id of ['bridge', 'stream', 'display', 'indicator'] as const) {
     const enabled =
@@ -63,10 +124,7 @@ async function apply(settings: Settings) {
     twitchDisplay ? { enableRulesetIds: ['display'] } : { disableRulesetIds: ['display'] },
   );
 
-  const kickActive =
-    settings.platforms.kick &&
-    (settings.kick.live || settings.kick.vod || settings.kick.endStream || settings.kick.banners);
-
+  const kickActive = isPlatformActive('kick', settings);
   await syncScript(existing, 'kick-bridge', kickActive, {
     id: 'kick-bridge',
     matches: ['https://*.kick.com/*'],
@@ -83,9 +141,7 @@ async function apply(settings: Settings) {
     world: 'MAIN',
   });
 
-  const peacockActive =
-    settings.platforms.peacock && (settings.peacock.vod || settings.peacock.live);
-
+  const peacockActive = isPlatformActive('peacock', settings);
   await syncScript(existing, 'peacock-bridge', peacockActive, {
     id: 'peacock-bridge',
     matches: ['https://*.peacocktv.com/*'],
@@ -136,40 +192,28 @@ function addTotalBlocked(platform: PlatformId, delta: number) {
     });
 }
 
+const PLATFORM_URL_PATTERNS: readonly [PlatformId, string][] = [
+  ['twitch', 'https://*.twitch.tv/*'],
+  ['kick', 'https://*.kick.com/*'],
+  ['peacock', 'https://*.peacocktv.com/*'],
+];
+
 async function syncBadgesForSettings(settings: Settings) {
   try {
-    const [twitchTabs, kickTabs, peacockTabs] = await Promise.all([
-      api.tabs.query({ url: 'https://*.twitch.tv/*' }),
-      api.tabs.query({ url: 'https://*.kick.com/*' }),
-      api.tabs.query({ url: 'https://*.peacocktv.com/*' }),
-    ]);
+    const groups = await Promise.all(
+      PLATFORM_URL_PATTERNS.map(
+        async ([platform, url]) => [platform, await api.tabs.query({ url })] as const,
+      ),
+    );
 
-    const twitchActive = settings.platforms.twitch && (settings.stream || settings.display);
-    for (const tab of twitchTabs) {
-      if (tab.id === undefined) continue;
-      const channel = twitchChannelFromUrl(tab.url ?? '');
-      if (!twitchActive || (channel && settings.whitelist.includes(channel))) {
-        await clearTabBadge(tab.id);
-      }
-    }
-
-    const kickActive =
-      settings.platforms.kick &&
-      (settings.kick.live || settings.kick.vod || settings.kick.endStream || settings.kick.banners);
-    for (const tab of kickTabs) {
-      if (tab.id === undefined) continue;
-      const channel = kickChannelFromUrl(tab.url ?? '');
-      if (!kickActive || (channel && settings.kick.whitelist.includes(channel))) {
-        await clearTabBadge(tab.id);
-      }
-    }
-
-    const peacockActive =
-      settings.platforms.peacock && (settings.peacock.vod || settings.peacock.live);
-    for (const tab of peacockTabs) {
-      if (tab.id === undefined) continue;
-      if (!peacockActive) {
-        await clearTabBadge(tab.id);
+    for (const [platform, tabs] of groups) {
+      const active = isPlatformActive(platform, settings);
+      for (const tab of tabs) {
+        if (tab.id === undefined) continue;
+        const channel = channelForTab(platform, tab.url ?? '');
+        if (!active || isWhitelisted(platform, settings, channel)) {
+          await clearTabBadge(tab.id);
+        }
       }
     }
   } catch {
@@ -184,47 +228,26 @@ async function tabStatus(tabId: number): Promise<TabStatus> {
     readPlatformTotals(),
   ]);
   const url = tab.url ?? '';
-  const kick = isKickUrl(url);
-  const peacock = isPeacockUrl(url);
-  const platform: PlatformId = kick ? 'kick' : peacock ? 'peacock' : 'twitch';
-  const channel = kick
-    ? kickChannelFromUrl(url)
-    : peacock
-      ? peacockAssetFromUrl(url)
-      : twitchChannelFromUrl(url);
+  const platform = platformFromUrl(url) ?? 'twitch';
+  const channel = channelForTab(platform, url);
   const info = await api.tabs
     .sendMessage(tabId, { type: 'counters' }, { frameId: 0 })
     .catch(() => undefined);
   const current = info?.channel === channel ? info : undefined;
 
-  let state: ProtectionState = 'ready';
-  if (kick) {
-    const kickActive =
-      settings.platforms.kick &&
-      (settings.kick.live || settings.kick.vod || settings.kick.endStream || settings.kick.banners);
-    if (!kickActive) state = 'off';
-    else if (channel && settings.kick.whitelist.includes(channel)) state = 'whitelisted';
-    else if (current?.state === 'blocking') state = 'blocking';
-  } else if (peacock) {
-    const peacockActive =
-      settings.platforms.peacock && (settings.peacock.vod || settings.peacock.live);
-    if (!peacockActive) state = 'off';
-    else if (current?.state === 'blocking') state = 'blocking';
-  } else {
-    if (!settings.platforms.twitch || !settings.stream) state = 'off';
-    else if (channel && settings.whitelist.includes(channel)) state = 'whitelisted';
-    else if (current?.state === 'blocking') state = 'blocking';
-  }
-
+  const state = resolveProtectionState(
+    platform,
+    settings,
+    channel,
+    current?.state === 'blocking',
+    false,
+  );
   const blocked = typeof current?.blocked === 'number' ? current.blocked : 0;
-  const avatarValid = kick
-    ? isTrustedKickAvatarUrl
-    : peacock
-      ? isTrustedPeacockAvatarUrl
-      : isTrustedTwitchAvatarUrl;
   const avatar =
-    typeof current?.avatar === 'string' && avatarValid(current.avatar) ? current.avatar : undefined;
-  const maxNameLen = kick || peacock ? 100 : 25;
+    typeof current?.avatar === 'string' && isTrustedPlatformAvatar(platform, current.avatar)
+      ? current.avatar
+      : undefined;
+  const maxNameLen = platform === 'twitch' ? 25 : 100;
   const displayName =
     typeof current?.displayName === 'string' && current.displayName.length <= maxNameLen
       ? current.displayName
@@ -256,12 +279,7 @@ api.tabs.onUpdated.addListener((tabId, changeInfo) => {
     void clearTabBadge(tabId);
     return;
   }
-  if (
-    changeInfo.url &&
-    !isTwitchUrl(changeInfo.url) &&
-    !isKickUrl(changeInfo.url) &&
-    !isPeacockUrl(changeInfo.url)
-  ) {
+  if (changeInfo.url && !platformFromUrl(changeInfo.url)) {
     void clearTabBadge(tabId);
   }
 });
@@ -271,45 +289,16 @@ api.runtime.onMessage.addListener((message, sender, reply) => {
 
   // Content script badge & counter updates from Twitch, Kick, or Peacock top frame.
   if (message.type === 'badge' && sender.tab?.id !== undefined && sender.frameId === 0) {
-    const blocked =
-      typeof message.blocked === 'number' && Number.isFinite(message.blocked)
-        ? Math.max(0, Math.floor(message.blocked))
-        : 0;
-    const delta =
-      typeof message.delta === 'number' && Number.isFinite(message.delta)
-        ? Math.max(0, Math.floor(message.delta))
-        : 0;
-    const rawState = message.state === 'blocking' ? 'blocking' : 'ready';
+    const blocked = sanitizeCount(message.blocked);
+    const delta = sanitizeCount(message.delta);
+    const blocking = message.state === 'blocking';
     const tabId = sender.tab.id;
     const url = sender.tab.url ?? sender.url ?? '';
-    const platform: PlatformId = isKickUrl(url) ? 'kick' : isPeacockUrl(url) ? 'peacock' : 'twitch';
+    const platform = platformFromUrl(url) ?? 'twitch';
     addTotalBlocked(platform, delta);
     void readSettings().then((settings) => {
-      let effectiveState: ProtectionState = rawState;
-      if (isKickUrl(url)) {
-        const channel = kickChannelFromUrl(url);
-        const kickActive =
-          settings.platforms.kick &&
-          (settings.kick.live ||
-            settings.kick.vod ||
-            settings.kick.endStream ||
-            settings.kick.banners);
-        if (!kickActive) effectiveState = 'off';
-        else if (channel && settings.kick.whitelist.includes(channel)) {
-          effectiveState = 'whitelisted';
-        }
-      } else if (isPeacockUrl(url)) {
-        const peacockActive =
-          settings.platforms.peacock && (settings.peacock.vod || settings.peacock.live);
-        if (!peacockActive) effectiveState = 'off';
-      } else {
-        const channel = twitchChannelFromUrl(url);
-        if (!settings.platforms.twitch || (!settings.stream && !settings.display)) {
-          effectiveState = 'off';
-        } else if (channel && settings.whitelist.includes(channel)) {
-          effectiveState = 'whitelisted';
-        }
-      }
+      const channel = channelForTab(platform, url);
+      const effectiveState = resolveProtectionState(platform, settings, channel, blocking, true);
       return updateTabBadge(tabId, blocked, effectiveState);
     });
     return;
@@ -319,11 +308,6 @@ api.runtime.onMessage.addListener((message, sender, reply) => {
 
   if (message.type === 'status' && Number.isInteger(message.tabId)) {
     tabStatus(message.tabId).then(reply, () => reply(null));
-    return true;
-  }
-
-  if (message.type === 'total') {
-    readPlatformTotals().then(reply, () => reply({ twitch: 0, kick: 0, peacock: 0 }));
     return true;
   }
 

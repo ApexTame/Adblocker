@@ -1,3 +1,5 @@
+import { OVERLAY_ATTR } from '../../../shared/overlay.ts';
+
 interface ReactHook {
   memoizedState: unknown;
   next: ReactHook | null;
@@ -56,7 +58,7 @@ function getReactRoot(doc: Document): ReactFiber | null {
   const candidates: Node[] = [doc, doc.documentElement];
   if (doc.body) candidates.push(doc.body, ...doc.body.children);
   for (const node of candidates) {
-    if (node instanceof Element && node.hasAttribute('data-kick-ad-overlay')) continue;
+    if (node instanceof Element && node.hasAttribute(OVERLAY_ATTR)) continue;
     for (const key of Object.keys(node)) {
       if (!key.startsWith('__reactContainer$')) continue;
       const root = readContainerFiber(node, key);
@@ -111,7 +113,7 @@ function createDocumentWatcher(doc: Document) {
   const observer = new MutationObserver((records) => {
     for (const record of records) {
       const target = record.target instanceof Element ? record.target : record.target.parentElement;
-      if (target?.closest('[data-kick-ad-overlay]')) continue;
+      if (target?.closest(`[${OVERLAY_ATTR}]`)) continue;
       schedule();
       return;
     }

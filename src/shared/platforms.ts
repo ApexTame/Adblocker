@@ -3,13 +3,12 @@ export type PlatformId = 'twitch' | 'kick' | 'peacock';
 export interface PlatformInfo {
   id: PlatformId;
   name: string;
-  supported: boolean;
 }
 
 export const PLATFORMS: readonly PlatformInfo[] = [
-  { id: 'twitch', name: 'Twitch', supported: true },
-  { id: 'kick', name: 'Kick', supported: true },
-  { id: 'peacock', name: 'Peacock', supported: true },
+  { id: 'twitch', name: 'Twitch' },
+  { id: 'kick', name: 'Kick' },
+  { id: 'peacock', name: 'Peacock' },
 ];
 
 export function getPlatformInfo(id: PlatformId): PlatformInfo {
