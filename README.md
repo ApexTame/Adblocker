@@ -19,7 +19,7 @@ Block video, banner, and overlay ads on **Twitch**, **Kick**, and **Peacock** di
 ## Install
 
 - **Chrome / Helium / Chromium (120+):** Open `chrome://extensions`, enable **Developer mode**, click **Load unpacked**, and choose `dist/chromium`.
-- **Firefox (142+):** Open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on**, and select `dist/twitch-adblocker-firefox.zip`.
+- **Firefox (142+):** Open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on**, and select `dist/stream-adblocker-firefox.zip`.
 
 Refresh any open Twitch, Kick, or Peacock tabs after installing.
 
@@ -32,4 +32,6 @@ npm ci
 npm run build
 ```
 
-Run `npm run check` to lint, typecheck, test, and build both browsers.
+`npm run build` outputs unpacked builds to `dist/chromium` and `dist/firefox`, along with `dist/stream-adblocker-chromium.zip`, `dist/stream-adblocker-firefox.zip`, and `dist/stream-adblocker-source.zip` (for Firefox AMO source review).
+
+Run `npm run check` to lint, typecheck, test, and build all packages.

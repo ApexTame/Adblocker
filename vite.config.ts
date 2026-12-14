@@ -1,5 +1,5 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { dirname, resolve } from 'node:path';
+import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Resvg } from '@resvg/resvg-js';
 import react from '@vitejs/plugin-react';
@@ -14,6 +14,51 @@ import { BlockingBadge } from './src/ui/components/BlockingBadge.tsx';
 const rootDir = dirname(fileURLToPath(import.meta.url));
 const styleDir = resolve(rootDir, 'src/assets/style');
 const distDir = resolve(rootDir, 'dist');
+
+const SOURCE_PATHS = [
+  'src',
+  'tests',
+  'index.html',
+  'manifest.ts',
+  'package.json',
+  'package-lock.json',
+  'tsconfig.json',
+  'vite.config.ts',
+  'eslint.config.js',
+  'knip.jsonc',
+  '.prettierrc.json',
+  '.prettierignore',
+  'README.md',
+] as const;
+
+async function collectSourceEntries(): Promise<Record<string, Uint8Array>> {
+  const entries: Record<string, Uint8Array> = {};
+  const directories: string[] = [];
+
+  for (const sourcePath of SOURCE_PATHS) {
+    const fullPath = resolve(rootDir, sourcePath);
+    const info = await stat(fullPath);
+    if (info.isDirectory()) directories.push(fullPath);
+    else if (info.isFile()) {
+      entries[relative(rootDir, fullPath).split(sep).join('/')] = await readFile(fullPath);
+    }
+  }
+
+  while (directories.length) {
+    const directory = directories.pop();
+    if (!directory) continue;
+
+    for (const entry of await readdir(directory, { withFileTypes: true })) {
+      const fullPath = join(directory, entry.name);
+      if (entry.isDirectory()) directories.push(fullPath);
+      else if (entry.isFile()) {
+        entries[relative(rootDir, fullPath).split(sep).join('/')] = await readFile(fullPath);
+      }
+    }
+  }
+
+  return entries;
+}
 
 function compileScss(file: string): string {
   return sass.compile(resolve(styleDir, file), { style: 'compressed' }).css;
@@ -153,10 +198,14 @@ function extensionBuildPlugin(): Plugin {
           await writeFile(target, buffer);
         }
 
-        const archive = resolve(distDir, `twitch-adblocker-${browser}.zip`);
-        await writeFile(archive, zipSync(entries));
-        console.log(`Built dist/${browser} and dist/twitch-adblocker-${browser}.zip`);
+        const archive = resolve(distDir, `stream-adblocker-${browser}.zip`);
+        await writeFile(archive, zipSync(entries, { level: 9 }));
+        console.log(`Built dist/${browser} and dist/stream-adblocker-${browser}.zip`);
       }
+
+      const sourceArchive = resolve(distDir, 'stream-adblocker-source.zip');
+      await writeFile(sourceArchive, zipSync(await collectSourceEntries(), { level: 9 }));
+      console.log('Built dist/stream-adblocker-source.zip');
     },
   };
 }
