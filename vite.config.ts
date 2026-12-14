@@ -14,6 +14,12 @@ import { BlockingBadge } from './src/ui/components/BlockingBadge.tsx';
 const rootDir = dirname(fileURLToPath(import.meta.url));
 const styleDir = resolve(rootDir, 'src/assets/style');
 const distDir = resolve(rootDir, 'dist');
+const releaseDir = resolve(rootDir, 'release');
+
+const RELEASE_TARGETS = {
+  chromium: 'stream-adblocker-chrome-mv3.zip',
+  firefox: 'stream-adblocker-firefox-mv3.zip',
+} as const;
 
 const SOURCE_PATHS = [
   'src',
@@ -176,6 +182,8 @@ function extensionBuildPlugin(): Plugin {
         'rules.json': rulesJson,
       };
 
+      await mkdir(releaseDir, { recursive: true });
+
       for (const browser of ['chromium', 'firefox'] as const) {
         const manifest = createManifest(browser);
 
@@ -198,14 +206,15 @@ function extensionBuildPlugin(): Plugin {
           await writeFile(target, buffer);
         }
 
-        const archive = resolve(distDir, `stream-adblocker-${browser}.zip`);
+        const zipName = RELEASE_TARGETS[browser];
+        const archive = resolve(releaseDir, zipName);
         await writeFile(archive, zipSync(entries, { level: 9 }));
-        console.log(`Built dist/${browser} and dist/stream-adblocker-${browser}.zip`);
+        console.log(`Built dist/${browser} and release/${zipName}`);
       }
 
-      const sourceArchive = resolve(distDir, 'stream-adblocker-source.zip');
+      const sourceArchive = resolve(releaseDir, 'stream-adblocker-source.zip');
       await writeFile(sourceArchive, zipSync(await collectSourceEntries(), { level: 9 }));
-      console.log('Built dist/stream-adblocker-source.zip');
+      console.log('Built release/stream-adblocker-source.zip');
     },
   };
 }
