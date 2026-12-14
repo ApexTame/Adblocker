@@ -15,8 +15,9 @@ const icons = {
 export function createManifest(target: BrowserTarget) {
   return {
     manifest_version: 3,
-    name: 'Twitch Adblocker',
-    description: 'Blocks video, banner, and overlay ads on Twitch, Kick, and Peacock.',
+    name: 'Stream Adblocker',
+    description:
+      'Blocks pre-rolls, mid-rolls, VOD, banner, and overlay ads on Twitch, Kick, and Peacock — no proxies.',
     version: packageJson.version,
     permissions: ['scripting', 'storage', 'declarativeNetRequest'],
     host_permissions: [
@@ -28,7 +29,7 @@ export function createManifest(target: BrowserTarget) {
       rule_resources: [{ id: 'display', enabled: true, path: 'rules.json' }],
     },
     icons,
-    action: { default_title: 'Twitch Adblocker', default_popup: 'index.html', default_icon: icons },
+    action: { default_title: 'Stream Adblocker', default_popup: 'index.html', default_icon: icons },
     ...(target === 'firefox'
       ? {
           background: { scripts: ['background.js'] },

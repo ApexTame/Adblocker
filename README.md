@@ -1,4 +1,4 @@
-# Twitch Adblocker
+# Stream Adblocker
 
 Block video, banner, and overlay ads on **Twitch**, **Kick**, and **Peacock** directly in your browser — no proxies, no accounts, and no tracking.
 
