@@ -3,6 +3,7 @@ import type { Settings } from '../../../shared/settings.ts';
 import { PlatformCard } from '../../components/PlatformCard.tsx';
 import { ReloadNotice } from '../../components/ReloadNotice.tsx';
 import { BrandMark } from '../../elements/BrandMark.tsx';
+import { Button } from '../../elements/Button.tsx';
 import { Icon } from '../../elements/Icon.tsx';
 
 const GITHUB_URL = 'https://github.com/ApexTame/StreamAdblocker';
@@ -15,6 +16,7 @@ interface PlatformsHomeProps {
   error: string;
   onTogglePlatform: (id: PlatformId, enabled: boolean) => void;
   onOpenPlatform: (id: PlatformId) => void;
+  onOpenChangelog: () => void;
   onReload: () => void;
 }
 
@@ -26,6 +28,7 @@ export function PlatformsHome({
   error,
   onTogglePlatform,
   onOpenPlatform,
+  onOpenChangelog,
   onReload,
 }: PlatformsHomeProps) {
   const activeCount = PLATFORMS.filter((platform) => settings.platforms[platform.id]).length;
@@ -41,6 +44,14 @@ export function PlatformsHome({
           <span className="ta-home-count">
             {activeCount === 0 ? 'All off' : `${activeCount} active`}
           </span>
+          <Button
+            variant="icon"
+            aria-label="Open changelog"
+            title="Changelog"
+            onClick={onOpenChangelog}
+          >
+            <Icon name="changelog" size={15} />
+          </Button>
           <a
             className="ta-icon-link"
             href={GITHUB_URL}

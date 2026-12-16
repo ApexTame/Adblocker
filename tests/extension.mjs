@@ -407,6 +407,14 @@ try {
   assert.equal(await popup.locator('#platform-kick').isChecked(), true);
   assert.equal(await popup.locator('#platform-peacock').isChecked(), true);
 
+  // Clicking the Changelog button opens the in-popup changelog view and returns cleanly.
+  await popup.getByRole('button', { name: 'Open changelog' }).click();
+  await popup.getByRole('heading', { name: 'Changelog', level: 1 }).waitFor();
+  await popup.getByText('December 15, 2026').waitFor();
+  await popup.getByRole('link', { name: 'Have Feedback? Report it.' }).waitFor();
+  await popup.getByRole('button', { name: 'Back to platforms' }).click();
+  await popup.getByText('Platforms').waitFor();
+
   // Clicking enabled Peacock opens the Peacock settings view with Peacock-native wording and separate 0 total.
   await popup.getByRole('button', { name: 'Open Peacock settings' }).click();
   await popup.getByRole('heading', { name: 'Peacock', level: 1 }).waitFor();

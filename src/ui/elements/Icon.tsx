@@ -9,6 +9,7 @@ import {
   Film,
   Layers,
   RotateCw,
+  ScrollText,
   ShieldCheck,
   ShieldOff,
   Tv,
@@ -39,6 +40,7 @@ const icons = {
   volume: Volume2,
   back: ChevronLeft,
   chevronRight: ChevronRight,
+  changelog: ScrollText,
 } as const;
 
 type IconName = keyof typeof icons | 'github';

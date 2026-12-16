@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { PlatformId } from '../../shared/platforms.ts';
 import { usePopupState } from './usePopupState.ts';
+import { ChangelogView } from './views/ChangelogView.tsx';
 import { KickView } from './views/KickView.tsx';
 import { PeacockView } from './views/PeacockView.tsx';
 import { PlatformsHome } from './views/PlatformsHome.tsx';
@@ -20,7 +21,7 @@ export function Popup() {
     togglePlatform,
     reload,
   } = usePopupState();
-  const [selectedPlatform, setSelectedPlatform] = useState<PlatformId>();
+  const [selectedView, setSelectedView] = useState<PlatformId | 'changelog'>();
 
   if (!settings) {
     return (
@@ -30,8 +31,12 @@ export function Popup() {
     );
   }
 
+  if (selectedView === 'changelog') {
+    return <ChangelogView onBack={() => setSelectedView(undefined)} />;
+  }
+
   const activePlatform =
-    selectedPlatform && settings.platforms[selectedPlatform] ? selectedPlatform : undefined;
+    selectedView && settings.platforms[selectedView] ? selectedView : undefined;
 
   if (activePlatform === 'twitch') {
     return (
@@ -44,7 +49,7 @@ export function Popup() {
         changed={changedPlatform === 'twitch'}
         onUpdate={update}
         onReload={reload}
-        onBack={() => setSelectedPlatform(undefined)}
+        onBack={() => setSelectedView(undefined)}
       />
     );
   }
@@ -60,7 +65,7 @@ export function Popup() {
         changed={changedPlatform === 'kick'}
         onUpdateKick={updateKick}
         onReload={reload}
-        onBack={() => setSelectedPlatform(undefined)}
+        onBack={() => setSelectedView(undefined)}
       />
     );
   }
@@ -76,7 +81,7 @@ export function Popup() {
         changed={changedPlatform === 'peacock'}
         onUpdatePeacock={updatePeacock}
         onReload={reload}
-        onBack={() => setSelectedPlatform(undefined)}
+        onBack={() => setSelectedView(undefined)}
       />
     );
   }
@@ -90,8 +95,9 @@ export function Popup() {
       error={error}
       onTogglePlatform={(id, enabled) => void togglePlatform(id, enabled)}
       onOpenPlatform={(id) => {
-        if (settings.platforms[id]) setSelectedPlatform(id);
+        if (settings.platforms[id]) setSelectedView(id);
       }}
+      onOpenChangelog={() => setSelectedView('changelog')}
       onReload={reload}
     />
   );
