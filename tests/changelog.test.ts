@@ -28,10 +28,10 @@ describe('parseChangelog', () => {
     ]);
   });
 
-  it('parses the repository Changelog.md starting from today', () => {
+  it('parses the repository Changelog.md starting from the latest date', () => {
     const markdown = readFileSync('Changelog.md', 'utf8');
     const blocks = parseChangelog(markdown);
     assert.ok(blocks.length >= 2);
-    assert.deepEqual(blocks[0], { kind: 'heading', level: 1, text: 'December 15, 2026' });
+    assert.deepEqual(blocks[0], { kind: 'heading', level: 1, text: 'December 16, 2026' });
   });
 });

@@ -410,7 +410,8 @@ try {
   // Clicking the Changelog button opens the in-popup changelog view and returns cleanly.
   await popup.getByRole('button', { name: 'Open changelog' }).click();
   await popup.getByRole('heading', { name: 'Changelog', level: 1 }).waitFor();
-  await popup.getByText('December 15, 2026').waitFor();
+  await popup.getByText('December 16, 2026').waitFor();
+  await popup.getByText('Stream Adblocker · v0.1.1').waitFor();
   await popup.getByRole('link', { name: 'Have Feedback? Report it.' }).waitFor();
   await popup.getByRole('button', { name: 'Back to platforms' }).click();
   await popup.getByText('Platforms').waitFor();
