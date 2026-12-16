@@ -113,7 +113,17 @@ async function syncBadgesForSettings(settings: Settings) {
   }
 }
 
+const tabRouteKeys = new Map<number, string>();
+const tabBadgeGen = new Map<number, number>();
+
+function bumpBadgeGen(tabId: number): number {
+  const next = (tabBadgeGen.get(tabId) ?? 0) + 1;
+  tabBadgeGen.set(tabId, next);
+  return next;
+}
+
 async function tabStatus(tabId: number): Promise<TabStatus> {
+  const gen = bumpBadgeGen(tabId);
   const [settings, tab, totals] = await Promise.all([
     readSettings(),
     api.tabs.get(tabId),
@@ -123,6 +133,7 @@ async function tabStatus(tabId: number): Promise<TabStatus> {
   const platform = platformFromUrl(url) ?? 'twitch';
   const handler = PLATFORM_REGISTRY[platform];
   const channel = handler.channelFromUrl(url);
+  tabRouteKeys.set(tabId, `${platform}:${channel ?? ''}`);
   const info = await api.tabs
     .sendMessage(tabId, { type: 'counters' }, { frameId: 0 })
     .catch(() => undefined);
@@ -146,7 +157,9 @@ async function tabStatus(tabId: number): Promise<TabStatus> {
       ? current.displayName
       : undefined;
 
-  await updateTabBadge(tabId, blocked, state);
+  if (tabBadgeGen.get(tabId) === gen) {
+    await updateTabBadge(tabId, blocked, state);
+  }
   return {
     state,
     source: typeof current?.source === 'string' ? current.source : undefined,
@@ -159,6 +172,21 @@ async function tabStatus(tabId: number): Promise<TabStatus> {
   };
 }
 
+async function syncActivatedTabBadge(tabId: number): Promise<void> {
+  try {
+    const tab = await api.tabs.get(tabId);
+    const url = tab.url ?? '';
+    if (!platformFromUrl(url)) {
+      bumpBadgeGen(tabId);
+      await clearTabBadge(tabId);
+      return;
+    }
+    await tabStatus(tabId);
+  } catch {
+    // Ignore tabs that closed or cannot be queried.
+  }
+}
+
 api.runtime.onInstalled.addListener(() => {
   void refresh();
 });
@@ -169,12 +197,36 @@ api.runtime.onStartup.addListener(() => {
 
 api.tabs.onUpdated.addListener((tabId, changeInfo) => {
   if (changeInfo.status === 'loading') {
+    tabRouteKeys.delete(tabId);
+    bumpBadgeGen(tabId);
     void clearTabBadge(tabId);
     return;
   }
-  if (changeInfo.url && !platformFromUrl(changeInfo.url)) {
+  if (!changeInfo.url) return;
+  const platform = platformFromUrl(changeInfo.url);
+  if (!platform) {
+    tabRouteKeys.delete(tabId);
+    bumpBadgeGen(tabId);
+    void clearTabBadge(tabId);
+    return;
+  }
+  const channel = PLATFORM_REGISTRY[platform].channelFromUrl(changeInfo.url) ?? '';
+  const nextKey = `${platform}:${channel}`;
+  const prevKey = tabRouteKeys.get(tabId);
+  tabRouteKeys.set(tabId, nextKey);
+  if (prevKey !== undefined && prevKey !== nextKey) {
+    bumpBadgeGen(tabId);
     void clearTabBadge(tabId);
   }
+});
+
+api.tabs.onActivated.addListener(({ tabId }) => {
+  void syncActivatedTabBadge(tabId);
+});
+
+api.tabs.onRemoved.addListener((tabId) => {
+  tabRouteKeys.delete(tabId);
+  tabBadgeGen.delete(tabId);
 });
 
 api.runtime.onMessage.addListener((message, sender, reply) => {
@@ -189,9 +241,12 @@ api.runtime.onMessage.addListener((message, sender, reply) => {
     const tabId = sender.tab.id;
     const url = sender.tab.url ?? sender.url ?? '';
     const platform = platformFromUrl(url) ?? 'twitch';
+    const channel = PLATFORM_REGISTRY[platform].channelFromUrl(url);
+    tabRouteKeys.set(tabId, `${platform}:${channel ?? ''}`);
+    const gen = bumpBadgeGen(tabId);
     if (!subscribed) addTotalBlocked(platform, delta);
     void readSettings().then((settings) => {
-      const channel = PLATFORM_REGISTRY[platform].channelFromUrl(url);
+      if (tabBadgeGen.get(tabId) !== gen) return;
       const effectiveState = resolveProtectionState(
         platform,
         settings,

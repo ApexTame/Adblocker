@@ -501,6 +501,14 @@ test('inspectGqlResponse extracts subscription status, display name, and trusted
     },
     {
       data: {
+        streamPlaybackAccessToken: {
+          value: JSON.stringify({ channel: 'silent', hide_ads: false }),
+          signature: 'sig',
+        },
+      },
+    },
+    {
+      data: {
         user: {
           login: 'unsubbed',
           displayName: 'Unsubbed',
@@ -516,6 +524,18 @@ test('inspectGqlResponse extracts subscription status, display name, and trusted
     { channel: 'turbo_chan', subscribed: true },
     { channel: 'unsubbed', displayName: 'Unsubbed', subscribed: false },
   ]);
+  // A token with hide_ads: false alone must not mark a channel as unsubscribed.
+  assert.deepEqual(
+    inspectGqlResponse({
+      data: {
+        streamPlaybackAccessToken: {
+          value: JSON.stringify({ channel: 'silent', hide_ads: false }),
+          signature: 'sig',
+        },
+      },
+    }),
+    [],
+  );
 });
 
 test('fetchTwitchChannelProfile fetches trusted avatar and display name from public GQL', async () => {

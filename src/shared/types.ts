@@ -12,6 +12,7 @@ export interface Activity {
 
 export interface AdBlockedEvent {
   kind: 'csai';
+  id?: string;
 }
 
 export interface TabStatus {
@@ -61,10 +62,11 @@ export function isActivity(value: unknown): value is Activity {
 }
 
 export function isAdBlockedEvent(value: unknown): value is AdBlockedEvent {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    'kind' in value &&
-    (value as { kind: unknown }).kind === 'csai'
-  );
+  if (typeof value !== 'object' || value === null || !('kind' in value)) return false;
+  if ((value as { kind: unknown }).kind !== 'csai') return false;
+  if ('id' in value && (value as { id: unknown }).id !== undefined) {
+    const id = (value as { id: unknown }).id;
+    if (typeof id !== 'string' || !/^[a-zA-Z0-9_-]{1,100}$/.test(id)) return false;
+  }
+  return true;
 }

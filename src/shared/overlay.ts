@@ -124,7 +124,8 @@ export function createAdShield({
   function matchesRoute(id: string): boolean {
     if (!currentId) return true;
     const current = currentId();
-    return !current || id === fallbackId || current === id;
+    if (!current) return Boolean(fallbackId && id === fallbackId);
+    return id === fallbackId || current === id;
   }
 
   function sync() {
@@ -152,6 +153,9 @@ export function createAdShield({
   window.addEventListener('pagehide', clear);
   window.addEventListener('popstate', sync);
   document.addEventListener('fullscreenchange', sync);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') sync();
+  });
   window.navigation?.addEventListener('currententrychange', sync);
 
   return {

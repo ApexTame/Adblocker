@@ -84,6 +84,7 @@ function syncChannel(): string | undefined {
     stats = fresh(channel);
     reportBadge(0);
   }
+  detectDomSubscribed(channel);
   if (channel && !gqlProfiles.get(channel)?.avatar) {
     void fetchProfile(channel);
   }
@@ -97,13 +98,20 @@ function detectDomSubscribed(channel?: string): boolean {
   const manageBtn = document.querySelector(
     '[data-a-target="manage-sub-button"], [data-a-target="resub-button"]',
   );
-  if (manageBtn && manageBtn.getClientRects().length > 0) {
-    addBounded(subscribedChannels, channel, 128, stats.channel);
-    stats.state = 'ready';
-    stats.source = undefined;
-    reportBadge(0);
-    window.postMessage({ twitchAdblockerDomSub: { channel, subscribed: true } }, location.origin);
-    return true;
+  if (manageBtn) {
+    const heading = document
+      .querySelector('[data-a-target="channel-info-content"] h1, .channel-info-content h1')
+      ?.textContent?.trim()
+      .toLowerCase();
+    if (!heading || heading === channel) {
+      addBounded(subscribedChannels, channel, 128, stats.channel);
+      stats.state = 'ready';
+      stats.source = undefined;
+      stats.blocked = 0;
+      reportBadge(0);
+      window.postMessage({ twitchAdblockerDomSub: { channel, subscribed: true } }, location.origin);
+      return true;
+    }
   }
   return false;
 }
@@ -124,6 +132,11 @@ const settingsWatcher = createSettingsWatcher((settings) => {
 });
 
 watchNavigation(syncChannel);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') return;
+  const channel = syncChannel();
+  if (isSubscribed(channel)) reportBadge(0);
+});
 
 window.addEventListener('message', (event) => {
   if (event.source !== window || event.origin !== location.origin || !event.data) return;
@@ -177,8 +190,10 @@ window.addEventListener('message', (event) => {
     return;
   }
 
-  if (isAdBlockedEvent(event.data.twitchAdblockerAdBlocked)) {
+  const adBlocked = event.data.twitchAdblockerAdBlocked;
+  if (isAdBlockedEvent(adBlocked)) {
     const channel = syncChannel();
+    if (adBlocked.id && channel && adBlocked.id !== channel) return;
     if (isSubscribed(channel)) return;
     stats.blocked++;
     reportBadge(1);
@@ -192,6 +207,7 @@ window.addEventListener('message', (event) => {
   if (isSubscribed(channel)) {
     stats.state = 'ready';
     stats.source = undefined;
+    stats.blocked = 0;
     reportBadge(0);
     return;
   }

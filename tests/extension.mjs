@@ -981,6 +981,55 @@ try {
     await worker.evaluate((tabId) => chrome.action.getBadgeText({ tabId }), subTabId),
     '',
   );
+
+  // Blocking ads on another Twitch tab and switching back to the subscribed tab must NOT show a badge on the subscribed tab.
+  await page.bringToFront();
+  await page.reload();
+  assert.equal(await fromPage(), clean);
+  let otherTabBadge = '';
+  for (let i = 0; i < 20; i++) {
+    otherTabBadge = await worker.evaluate(
+      (tabId) => chrome.action.getBadgeText({ tabId }),
+      twitchTabId,
+    );
+    if (otherTabBadge !== '') break;
+    await delay(100);
+  }
+  assert.ok(Number(otherTabBadge) >= 1);
+
+  await subPage.bringToFront();
+  await delay(150);
+  const subStatusAfterSwitch = await popup.evaluate(
+    (tabId) => chrome.runtime.sendMessage({ type: 'status', tabId }),
+    subTabId,
+  );
+  assert.equal(subStatusAfterSwitch.state, 'subscribed');
+  assert.equal(subStatusAfterSwitch.blocked, 0);
+  assert.equal(
+    await worker.evaluate((tabId) => chrome.action.getBadgeText({ tabId }), subTabId),
+    '',
+  );
+
+  // SPA navigation from an ad-blocking Twitch channel back to a subscribed channel must clear the badge
+  // and drop late CSAI events from the previous channel.
+  await page.evaluate(() => {
+    history.pushState({}, '', '/silent');
+    globalThis.dispatchEvent(new Event('popstate'));
+    globalThis.postMessage(
+      { twitchAdblockerAdBlocked: { kind: 'csai', id: 'demo' } },
+      globalThis.location.origin,
+    );
+  });
+  let spaClearedBadge = 'pending';
+  for (let i = 0; i < 20; i++) {
+    spaClearedBadge = await worker.evaluate(
+      (tabId) => chrome.action.getBadgeText({ tabId }),
+      twitchTabId,
+    );
+    if (spaClearedBadge === '') break;
+    await delay(100);
+  }
+  assert.equal(spaClearedBadge, '');
   await subPage.close();
 
   await page.goto('https://example.org/');

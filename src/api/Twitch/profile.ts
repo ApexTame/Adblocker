@@ -79,8 +79,9 @@ function inspectTokenPayload(raw: unknown, out: Map<string, GqlChannelInfo>): vo
   if (!parsed || typeof parsed !== 'object') return;
   const token = parsed as { channel?: unknown; hide_ads?: unknown };
   if (typeof token.channel !== 'string' || !CHANNEL_LOGIN.test(token.channel)) return;
-  if (typeof token.hide_ads === 'boolean') {
-    mergeChannelInfo(out, token.channel.toLowerCase(), { subscribed: token.hide_ads });
+  // Only treat hide_ads: true as positive subscription proof; embed/PbP/anonymous tokens carry hide_ads: false.
+  if (token.hide_ads === true) {
+    mergeChannelInfo(out, token.channel.toLowerCase(), { subscribed: true });
   }
 }
 

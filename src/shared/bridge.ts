@@ -45,6 +45,8 @@ export function createIdleTimer(
   };
 }
 
+const COUNTER_ONLY_KEYS = new Set(['blockedByPlatform', 'totalBlocked']);
+
 export function createSettingsWatcher(onSettings: (settings: Settings) => void): {
   refresh: () => Promise<void>;
   pushCached: () => void;
@@ -57,8 +59,12 @@ export function createSettingsWatcher(onSettings: (settings: Settings) => void):
   }
 
   void refresh();
-  api.storage.onChanged.addListener((_, area) => {
-    if (area === 'local') void refresh();
+  api.storage.onChanged.addListener((changes, area) => {
+    if (area !== 'local') return;
+    // Ignore cross-tab counter updates so blocking on another tab never re-pushes settings.
+    const keys = Object.keys(changes);
+    if (keys.length > 0 && keys.every((key) => COUNTER_ONLY_KEYS.has(key))) return;
+    void refresh();
   });
 
   return {

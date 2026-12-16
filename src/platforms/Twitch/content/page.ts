@@ -57,7 +57,12 @@ function installTwitchPage(): void {
   };
 
   function reportAdBlocked(kind: 'csai'): void {
-    window.postMessage({ twitchAdblockerAdBlocked: { kind } }, location.origin);
+    const id = channelFromUrl(location.href);
+    if (id && isBypassed(id)) return;
+    window.postMessage(
+      { twitchAdblockerAdBlocked: { kind, ...(id ? { id } : {}) } },
+      location.origin,
+    );
   }
 
   const hermes = installHermesObserver({
@@ -257,6 +262,7 @@ function installTwitchPage(): void {
 
   startGapJumper();
   window.addEventListener('popstate', hermes.syncRoute);
+  window.navigation?.addEventListener('currententrychange', hermes.syncRoute);
   window.addEventListener('pagehide', () => {
     hermes.clear(false);
     workerHook.dispose();
