@@ -1,5 +1,10 @@
 import { api } from '../../../shared/api.ts';
-import { readSettings, type Settings } from '../../../shared/settings.ts';
+import {
+  createIdleTimer,
+  createSettingsWatcher,
+  reportTabBadge,
+  watchNavigation,
+} from '../../../shared/bridge.ts';
 import { isActivity, type BlockSource } from '../../../shared/types.ts';
 import { isTrustedPeacockAvatarUrl, peacockAssetFromUrl } from '../channel.ts';
 
@@ -10,44 +15,40 @@ interface PeacockTabStats {
   blocked: number;
 }
 
-function fresh(channel?: string): PeacockTabStats {
-  return { channel, state: 'ready', source: undefined, blocked: 0 };
-}
+const fresh = (channel?: string): PeacockTabStats => ({
+  channel,
+  state: 'ready',
+  source: undefined,
+  blocked: 0,
+});
 
 let stats: PeacockTabStats = fresh(peacockAssetFromUrl(location.href));
-let settings: Settings | undefined;
-let idleTimer: number | undefined;
 
-function reportBadge(delta = 0): void {
-  try {
-    void api.runtime
-      .sendMessage({
-        type: 'badge',
-        blocked: stats.blocked,
-        delta,
-        state: stats.state,
-      })
-      .catch(() => {});
-  } catch {
-    // Ignore when extension context reloads.
+const reportBadge = (delta = 0) =>
+  reportTabBadge({ blocked: stats.blocked, delta, state: stats.state });
+
+const idle = createIdleTimer(6_000, () => {
+  if (stats.state !== 'ready') {
+    stats.state = 'ready';
+    stats.source = undefined;
+    reportBadge(0);
   }
-}
+});
 
 reportBadge(0);
 
 function syncAsset(): string | undefined {
   const asset = peacockAssetFromUrl(location.href);
   if (stats.channel !== asset) {
-    window.clearTimeout(idleTimer);
-    idleTimer = undefined;
+    idle.cancel();
     stats = fresh(asset);
     reportBadge(0);
   }
   return asset;
 }
 
-function pushSettings(): void {
-  if (!settings) return;
+const settingsWatcher = createSettingsWatcher((settings) => {
+  syncAsset();
   const active = settings.platforms.peacock;
   window.postMessage(
     {
@@ -59,40 +60,15 @@ function pushSettings(): void {
     },
     location.origin,
   );
-}
-
-async function refresh(): Promise<void> {
-  settings = await readSettings();
-  syncAsset();
-  pushSettings();
-}
-
-void refresh();
-api.storage.onChanged.addListener((_, area) => {
-  if (area === 'local') void refresh();
 });
-window.addEventListener('pageshow', syncAsset);
-window.addEventListener('popstate', syncAsset);
-window.navigation?.addEventListener('currententrychange', syncAsset);
 
-function scheduleIdle(): void {
-  window.clearTimeout(idleTimer);
-  idleTimer = window.setTimeout(() => {
-    idleTimer = undefined;
-    if (stats.state !== 'ready') {
-      stats.state = 'ready';
-      stats.source = undefined;
-      reportBadge(0);
-    }
-  }, 6_000);
-}
+watchNavigation(syncAsset);
 
 window.addEventListener('message', (event) => {
   if (event.source !== window || event.origin !== location.origin || !event.data) return;
 
   if (event.data.peacockAdblockerGetSettings === true) {
-    if (settings) pushSettings();
-    else void refresh();
+    settingsWatcher.pushCached();
     return;
   }
 
@@ -105,10 +81,9 @@ window.addEventListener('message', (event) => {
     stats.state = 'blocking';
     stats.source = activity.source;
     reportBadge(1);
-    scheduleIdle();
+    idle.arm();
   } else {
-    window.clearTimeout(idleTimer);
-    idleTimer = undefined;
+    idle.cancel();
     const changed = stats.state !== 'ready';
     stats.state = 'ready';
     stats.source = undefined;
@@ -126,10 +101,9 @@ function readPeacockTitleInfo(asset?: string): { avatar?: string; displayName?: 
   }
 
   let avatar: string | undefined;
-  const candidates = document.querySelectorAll<HTMLImageElement>(
+  for (const img of document.querySelectorAll<HTMLImageElement>(
     'img[src*="imageservice.disco.peacocktv.com"]',
-  );
-  for (const img of candidates) {
+  )) {
     if (isTrustedPeacockAvatarUrl(img.src)) {
       avatar = img.src;
       break;

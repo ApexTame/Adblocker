@@ -137,6 +137,23 @@ function buildWorkerSettings(): KickWorkerSettings {
 
 const NativeWorker = window.Worker;
 const workers = new Set<KickPlayerWorker>();
+const pendingWorkerRevokes = new Map<string, number>();
+
+function scheduleKickBlobRevoke(url: string): void {
+  const timer = window.setTimeout(() => {
+    pendingWorkerRevokes.delete(url);
+    URL.revokeObjectURL(url);
+  }, 10_000);
+  pendingWorkerRevokes.set(url, timer);
+}
+
+function flushKickBlobRevokes(): void {
+  for (const [url, timer] of pendingWorkerRevokes) {
+    window.clearTimeout(timer);
+    URL.revokeObjectURL(url);
+  }
+  pendingWorkerRevokes.clear();
+}
 
 class KickPlayerWorker extends NativeWorker {
   private active = false;
@@ -156,8 +173,10 @@ class KickPlayerWorker extends NativeWorker {
 
     try {
       super(objectUrl, options);
-    } finally {
+      scheduleKickBlobRevoke(objectUrl);
+    } catch (error) {
       URL.revokeObjectURL(objectUrl);
+      throw error;
     }
 
     this.active = true;
@@ -249,6 +268,7 @@ window.addEventListener('pagehide', () => {
   stopPlayerSync();
   nativeBlocker?.dispose();
   nativeBlocker = undefined;
+  flushKickBlobRevokes();
   shield.clear();
 });
 

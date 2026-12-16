@@ -1,14 +1,7 @@
-import { useState } from 'react';
 import { getPlatformInfo } from '../../../shared/platforms.ts';
 import type { KickSettings, Settings } from '../../../shared/settings.ts';
-import { ChannelCard } from '../../components/ChannelCard.tsx';
-import { FooterBar } from '../../components/FooterBar.tsx';
-import { OverlayPreview } from '../../components/OverlayPreview.tsx';
-import { PlatformHeader } from '../../components/PlatformHeader.tsx';
-import { ReloadNotice } from '../../components/ReloadNotice.tsx';
+import { PlatformViewLayout } from '../../components/PlatformViewLayout.tsx';
 import { SettingRow } from '../../components/SettingRow.tsx';
-import { Button } from '../../elements/Button.tsx';
-import { Card } from '../../elements/Card.tsx';
 import { Icon } from '../../elements/Icon.tsx';
 import { Switch } from '../../elements/Switch.tsx';
 import type { ActiveTab } from '../usePopupState.ts';
@@ -38,123 +31,91 @@ export function KickView({
   onReload,
   onBack,
 }: KickViewProps) {
-  const [preview, setPreview] = useState(false);
   const { kick } = settings;
-  const { channel, status } = tab ?? {};
+  const channel = tab?.channel;
   const whitelisted = Boolean(channel && kick.whitelist.includes(channel));
   const videoEnabled = kick.live || kick.vod;
   const active = Boolean(kick.live || kick.vod || kick.endStream || kick.banners);
 
   return (
-    <main className="ta-popup">
-      <PlatformHeader platform={kickPlatform} paused={!active} status={status} onBack={onBack} />
-
-      {preview ? (
-        <OverlayPreview />
-      ) : (
-        <ChannelCard
-          platformName="Kick"
-          hasTab={Boolean(tab)}
-          channel={channel}
-          status={status}
-          totalBlocked={totalBlocked}
-          whitelisted={whitelisted}
-          busy={busy}
-          onToggleWhitelist={() => {
-            if (!channel) return;
-            void onUpdateKick({
-              whitelist: whitelisted
-                ? kick.whitelist.filter((name) => name !== channel)
-                : [...kick.whitelist, channel],
-            });
-          }}
+    <PlatformViewLayout
+      platform={kickPlatform}
+      settings={settings}
+      tab={tab}
+      totalBlocked={totalBlocked}
+      active={active}
+      busy={busy}
+      error={error}
+      changed={changed}
+      cardLabel="Kick protection options"
+      whitelisted={whitelisted}
+      onToggleWhitelist={() => {
+        if (!channel) return;
+        void onUpdateKick({
+          whitelist: whitelisted
+            ? kick.whitelist.filter((name) => name !== channel)
+            : [...kick.whitelist, channel],
+        });
+      }}
+      indicatorId="kick-indicator"
+      indicatorChecked={kick.indicator}
+      indicatorDisabled={!videoEnabled}
+      indicatorDescription={
+        videoEnabled ? 'Show notice on player during ads' : 'Enable live or VOD ads first'
+      }
+      onToggleIndicator={(indicator) => void onUpdateKick({ indicator })}
+      previewId="kick-preview"
+      onReload={onReload}
+      onBack={onBack}
+    >
+      <SettingRow
+        icon={<Icon name="stream" />}
+        title="Live ads"
+        description="Pre-rolls & scheduled breaks"
+      >
+        <Switch
+          id="kick-live"
+          checked={kick.live}
+          disabled={busy}
+          onChange={(live) => void onUpdateKick({ live })}
         />
-      )}
-
-      <Card label="Kick protection options" heading="Protection">
-        <SettingRow
-          icon={<Icon name="stream" />}
-          title="Live ads"
-          description="Pre-rolls & scheduled breaks"
-        >
-          <Switch
-            id="kick-live"
-            checked={kick.live}
-            disabled={busy}
-            onChange={(live) => void onUpdateKick({ live })}
-          />
-        </SettingRow>
-        <SettingRow
-          icon={<Icon name="vod" />}
-          title="VOD ads"
-          description="Video ads in past broadcasts"
-        >
-          <Switch
-            id="kick-vod"
-            checked={kick.vod}
-            disabled={busy}
-            onChange={(vod) => void onUpdateKick({ vod })}
-          />
-        </SettingRow>
-        <SettingRow
-          icon={<Icon name="endStream" />}
-          title="End-of-stream ads"
-          description="Ad player shown when a stream ends"
-        >
-          <Switch
-            id="kick-end-stream"
-            checked={kick.endStream}
-            disabled={busy}
-            onChange={(endStream) => void onUpdateKick({ endStream })}
-          />
-        </SettingRow>
-        <SettingRow
-          icon={<Icon name="display" />}
-          title="Banner ads"
-          description="Display banners on Kick"
-        >
-          <Switch
-            id="kick-banners"
-            checked={kick.banners}
-            disabled={busy}
-            onChange={(banners) => void onUpdateKick({ banners })}
-          />
-        </SettingRow>
-        <SettingRow
-          icon={<Icon name="shield" />}
-          title="Adblocker notification"
-          description={
-            videoEnabled ? 'Show notice on player during ads' : 'Enable live or VOD ads first'
-          }
-        >
-          <Switch
-            id="kick-indicator"
-            checked={kick.indicator}
-            disabled={busy || !videoEnabled}
-            onChange={(indicator) => void onUpdateKick({ indicator })}
-          />
-        </SettingRow>
-        <Button
-          id="kick-preview"
-          variant="row-accent"
-          aria-pressed={preview}
-          onClick={() => setPreview(!preview)}
-        >
-          <Icon name={preview ? 'previewOff' : 'preview'} size={15} />
-          {preview ? 'Close preview' : 'Preview notification'}
-        </Button>
-      </Card>
-
-      <ReloadNotice
-        platformName="Kick"
-        error={error}
-        showReload={changed}
-        canReload={Boolean(tab)}
-        busy={busy}
-        onReload={onReload}
-      />
-
-      <FooterBar settings={settings} status={status} />
-    </main>
+      </SettingRow>
+      <SettingRow
+        icon={<Icon name="vod" />}
+        title="VOD ads"
+        description="Video ads in past broadcasts"
+      >
+        <Switch
+          id="kick-vod"
+          checked={kick.vod}
+          disabled={busy}
+          onChange={(vod) => void onUpdateKick({ vod })}
+        />
+      </SettingRow>
+      <SettingRow
+        icon={<Icon name="endStream" />}
+        title="End-of-stream ads"
+        description="Ad player shown when a stream ends"
+      >
+        <Switch
+          id="kick-end-stream"
+          checked={kick.endStream}
+          disabled={busy}
+          onChange={(endStream) => void onUpdateKick({ endStream })}
+        />
+      </SettingRow>
+      <SettingRow
+        icon={<Icon name="display" />}
+        title="Banner ads"
+        description="Display banners on Kick"
+      >
+        <Switch
+          id="kick-banners"
+          checked={kick.banners}
+          disabled={busy}
+          onChange={(banners) => void onUpdateKick({ banners })}
+        />
+      </SettingRow>
+    </PlatformViewLayout>
   );
 }

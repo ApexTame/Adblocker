@@ -1,13 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  fetchTwitchChannelProfile,
   headersWithoutDeviceId,
-  inspectGqlResponse,
   isCsaiOrVodAdUrl,
   rewritePageTokenRequest,
 } from '../src/api/Twitch/gql.ts';
 import { isHermesHost, parseCommercialEvent } from '../src/api/Twitch/hermes.ts';
+import { fetchTwitchChannelProfile, inspectGqlResponse } from '../src/api/Twitch/profile.ts';
 import { blankSegmentResponse } from '../src/platforms/Twitch/playback/blank.ts';
 import {
   archiveWindow,

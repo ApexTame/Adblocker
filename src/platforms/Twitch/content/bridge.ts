@@ -1,6 +1,10 @@
-import { fetchTwitchChannelProfile, type TwitchChannelProfile } from '../../../api/Twitch/gql.ts';
+import {
+  fetchTwitchChannelProfile,
+  type TwitchChannelProfile,
+} from '../../../api/Twitch/profile.ts';
 import { api } from '../../../shared/api.ts';
-import { readSettings, type Settings } from '../../../shared/settings.ts';
+import { addBounded, setBounded } from '../../../shared/bounded.ts';
+import { createSettingsWatcher, reportTabBadge, watchNavigation } from '../../../shared/bridge.ts';
 import { isActivity, isAdBlockedEvent, type BlockSource } from '../../../shared/types.ts';
 import { channelFromUrl, isTrustedAvatarUrl } from '../channel.ts';
 
@@ -12,46 +16,33 @@ interface ChannelStats {
   backups: number;
 }
 
-function fresh(channel?: string): ChannelStats {
-  return { channel, state: 'ready', source: undefined, blocked: 0, backups: 0 };
-}
+const fresh = (channel?: string): ChannelStats => ({
+  channel,
+  state: 'ready',
+  source: undefined,
+  blocked: 0,
+  backups: 0,
+});
 
 let stats: ChannelStats = fresh(channelFromUrl(location.href));
-let settings: Settings | undefined;
 
 const subscribedChannels = new Set<string>();
 const gqlProfiles = new Map<string, TwitchChannelProfile>();
 const profileRequests = new Map<string, Promise<TwitchChannelProfile | undefined>>();
 
+const isSubscribed = (channel?: string) => Boolean(channel && subscribedChannels.has(channel));
+
 function cacheProfile(channel: string, profile: TwitchChannelProfile): void {
   const prev = gqlProfiles.get(channel);
   const avatar = profile.avatar ?? prev?.avatar;
   const displayName = profile.displayName ?? prev?.displayName;
-  const merged: TwitchChannelProfile = {
-    ...(avatar ? { avatar } : {}),
-    ...(displayName ? { displayName } : {}),
-  };
-  gqlProfiles.delete(channel);
-  gqlProfiles.set(channel, merged);
-  if (gqlProfiles.size <= 128) return;
-  for (const candidate of gqlProfiles.keys()) {
-    if (candidate !== stats.channel && candidate !== channel) {
-      gqlProfiles.delete(candidate);
-      if (gqlProfiles.size <= 128) break;
-    }
-  }
-}
-
-function addSubscribed(channel: string): void {
-  subscribedChannels.delete(channel);
-  subscribedChannels.add(channel);
-  if (subscribedChannels.size <= 128) return;
-  for (const candidate of subscribedChannels) {
-    if (candidate !== stats.channel && candidate !== channel) {
-      subscribedChannels.delete(candidate);
-      if (subscribedChannels.size <= 128) break;
-    }
-  }
+  setBounded(
+    gqlProfiles,
+    channel,
+    { ...(avatar ? { avatar } : {}), ...(displayName ? { displayName } : {}) },
+    128,
+    stats.channel,
+  );
 }
 
 function fetchProfile(channel: string): Promise<TwitchChannelProfile | undefined> {
@@ -75,30 +66,19 @@ function fetchProfile(channel: string): Promise<TwitchChannelProfile | undefined
   return request;
 }
 
-function isSubscribed(channel?: string): boolean {
-  return Boolean(channel && subscribedChannels.has(channel));
-}
-
-function reportBadge(delta = 0) {
+function reportBadge(delta = 0): void {
   const subscribed = isSubscribed(stats.channel);
-  try {
-    void api.runtime
-      .sendMessage({
-        type: 'badge',
-        blocked: subscribed ? 0 : stats.blocked,
-        delta: subscribed ? 0 : delta,
-        state: subscribed ? 'subscribed' : stats.state,
-        subscribed,
-      })
-      .catch(() => {});
-  } catch {
-    // Ignore when extension context reloads.
-  }
+  reportTabBadge({
+    blocked: subscribed ? 0 : stats.blocked,
+    delta: subscribed ? 0 : delta,
+    state: subscribed ? 'subscribed' : stats.state,
+    subscribed,
+  });
 }
 
 reportBadge(0);
 
-function syncChannel() {
+function syncChannel(): string | undefined {
   const channel = channelFromUrl(location.href);
   if (stats.channel !== channel) {
     stats = fresh(channel);
@@ -118,7 +98,7 @@ function detectDomSubscribed(channel?: string): boolean {
     '[data-a-target="manage-sub-button"], [data-a-target="resub-button"]',
   );
   if (manageBtn && manageBtn.getClientRects().length > 0) {
-    addSubscribed(channel);
+    addBounded(subscribedChannels, channel, 128, stats.channel);
     stats.state = 'ready';
     stats.source = undefined;
     reportBadge(0);
@@ -128,8 +108,8 @@ function detectDomSubscribed(channel?: string): boolean {
   return false;
 }
 
-function pushSettings() {
-  if (!settings) return;
+const settingsWatcher = createSettingsWatcher((settings) => {
+  syncChannel();
   const active = settings.platforms.twitch;
   window.postMessage(
     {
@@ -141,27 +121,14 @@ function pushSettings() {
     },
     location.origin,
   );
-}
-
-async function refresh() {
-  settings = await readSettings();
-  syncChannel();
-  pushSettings();
-}
-
-void refresh();
-api.storage.onChanged.addListener((_, area) => {
-  if (area === 'local') void refresh();
 });
-window.addEventListener('pageshow', syncChannel);
-window.addEventListener('popstate', syncChannel);
-window.navigation?.addEventListener('currententrychange', syncChannel);
+
+watchNavigation(syncChannel);
 
 window.addEventListener('message', (event) => {
   if (event.source !== window || event.origin !== location.origin || !event.data) return;
   if (event.data.twitchAdblockerGetSettings === true) {
-    if (settings) pushSettings();
-    else void refresh();
+    settingsWatcher.pushCached();
     return;
   }
 
@@ -177,12 +144,9 @@ window.addEventListener('message', (event) => {
       typeof profile.avatar === 'string' && isTrustedAvatarUrl(profile.avatar)
         ? profile.avatar
         : undefined;
+    const trimmedName = typeof profile.displayName === 'string' ? profile.displayName.trim() : '';
     const displayName =
-      typeof profile.displayName === 'string' &&
-      profile.displayName.trim().length > 0 &&
-      profile.displayName.trim().length <= 50
-        ? profile.displayName.trim()
-        : undefined;
+      trimmedName.length > 0 && trimmedName.length <= 50 ? trimmedName : undefined;
     cacheProfile(channel, {
       ...(avatar ? { avatar } : {}),
       ...(displayName ? { displayName } : {}),
@@ -200,7 +164,7 @@ window.addEventListener('message', (event) => {
   ) {
     const channel = subStatus.channel.toLowerCase();
     if (subStatus.subscribed) {
-      addSubscribed(channel);
+      addBounded(subscribedChannels, channel, 128, stats.channel);
       if (stats.channel === channel) {
         stats.state = 'ready';
         stats.source = undefined;

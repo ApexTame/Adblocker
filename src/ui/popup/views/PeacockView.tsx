@@ -1,14 +1,7 @@
-import { useState } from 'react';
 import { getPlatformInfo } from '../../../shared/platforms.ts';
 import type { PeacockSettings, Settings } from '../../../shared/settings.ts';
-import { ChannelCard } from '../../components/ChannelCard.tsx';
-import { FooterBar } from '../../components/FooterBar.tsx';
-import { OverlayPreview } from '../../components/OverlayPreview.tsx';
-import { PlatformHeader } from '../../components/PlatformHeader.tsx';
-import { ReloadNotice } from '../../components/ReloadNotice.tsx';
+import { PlatformViewLayout } from '../../components/PlatformViewLayout.tsx';
 import { SettingRow } from '../../components/SettingRow.tsx';
-import { Button } from '../../elements/Button.tsx';
-import { Card } from '../../elements/Card.tsx';
 import { Icon } from '../../elements/Icon.tsx';
 import { Switch } from '../../elements/Switch.tsx';
 import type { ActiveTab } from '../usePopupState.ts';
@@ -38,89 +31,57 @@ export function PeacockView({
   onReload,
   onBack,
 }: PeacockViewProps) {
-  const [preview, setPreview] = useState(false);
   const { peacock } = settings;
-  const { channel, status } = tab ?? {};
   const active = Boolean(peacock.vod || peacock.live);
 
   return (
-    <main className="ta-popup">
-      <PlatformHeader platform={peacockPlatform} paused={!active} status={status} onBack={onBack} />
-
-      {preview ? (
-        <OverlayPreview live={false} />
-      ) : (
-        <ChannelCard
-          platformName="Peacock"
-          idleLabel="No active video"
-          hasTab={Boolean(tab)}
-          channel={channel}
-          status={status}
-          totalBlocked={totalBlocked}
-          busy={busy}
+    <PlatformViewLayout
+      platform={peacockPlatform}
+      settings={settings}
+      tab={tab}
+      totalBlocked={totalBlocked}
+      active={active}
+      busy={busy}
+      error={error}
+      changed={changed}
+      cardLabel="Peacock protection options"
+      idleLabel="No active video"
+      livePreview={false}
+      indicatorId="peacock-indicator"
+      indicatorChecked={peacock.indicator}
+      indicatorDisabled={!active}
+      indicatorDescription={
+        active ? 'Show notice on player during ads' : 'Enable Shows & Movies or Live ads first'
+      }
+      onToggleIndicator={(indicator) => void onUpdatePeacock({ indicator })}
+      previewId="peacock-preview"
+      onReload={onReload}
+      onBack={onBack}
+    >
+      <SettingRow
+        icon={<Icon name="vod" />}
+        title="Shows & Movies"
+        description="Pre-rolls, mid-rolls & pause ads"
+      >
+        <Switch
+          id="peacock-vod"
+          checked={peacock.vod}
+          disabled={busy}
+          onChange={(vod) => void onUpdatePeacock({ vod })}
         />
-      )}
-
-      <Card label="Peacock protection options" heading="Protection">
-        <SettingRow
-          icon={<Icon name="vod" />}
-          title="Shows & Movies"
-          description="Pre-rolls, mid-rolls & pause ads"
-        >
-          <Switch
-            id="peacock-vod"
-            checked={peacock.vod}
-            disabled={busy}
-            onChange={(vod) => void onUpdatePeacock({ vod })}
-          />
-        </SettingRow>
-        <SettingRow
-          icon={<Icon name="stream" />}
-          title="Live & Sports"
-          description="Pre-rolls & ads on live channels"
-        >
-          <Switch
-            id="peacock-live"
-            checked={peacock.live}
-            disabled={busy}
-            onChange={(live) => void onUpdatePeacock({ live })}
-          />
-        </SettingRow>
-        <SettingRow
-          icon={<Icon name="shield" />}
-          title="Adblocker notification"
-          description={
-            active ? 'Show notice on player during ads' : 'Enable Shows & Movies or Live ads first'
-          }
-        >
-          <Switch
-            id="peacock-indicator"
-            checked={peacock.indicator}
-            disabled={busy || !active}
-            onChange={(indicator) => void onUpdatePeacock({ indicator })}
-          />
-        </SettingRow>
-        <Button
-          id="peacock-preview"
-          variant="row-accent"
-          aria-pressed={preview}
-          onClick={() => setPreview(!preview)}
-        >
-          <Icon name={preview ? 'previewOff' : 'preview'} size={15} />
-          {preview ? 'Close preview' : 'Preview notification'}
-        </Button>
-      </Card>
-
-      <ReloadNotice
-        platformName="Peacock"
-        error={error}
-        showReload={changed}
-        canReload={Boolean(tab)}
-        busy={busy}
-        onReload={onReload}
-      />
-
-      <FooterBar settings={settings} status={status} />
-    </main>
+      </SettingRow>
+      <SettingRow
+        icon={<Icon name="stream" />}
+        title="Live & Sports"
+        description="Pre-rolls & ads on live channels"
+      >
+        <Switch
+          id="peacock-live"
+          checked={peacock.live}
+          disabled={busy}
+          onChange={(live) => void onUpdatePeacock({ live })}
+        />
+      </SettingRow>
+    </PlatformViewLayout>
   );
 }

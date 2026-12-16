@@ -1,6 +1,12 @@
 import { fetchKickChannel } from '../../../api/Kick/channel.ts';
 import { api } from '../../../shared/api.ts';
-import { readSettings, type Settings } from '../../../shared/settings.ts';
+import { setBounded } from '../../../shared/bounded.ts';
+import {
+  createIdleTimer,
+  createSettingsWatcher,
+  reportTabBadge,
+  watchNavigation,
+} from '../../../shared/bridge.ts';
 import { isActivity, type BlockSource } from '../../../shared/types.ts';
 import { isTrustedKickAvatarUrl, kickChannelFromUrl } from '../channel.ts';
 
@@ -16,23 +22,27 @@ interface KickChannelStats {
   blocked: number;
 }
 
-function fresh(channel?: string): KickChannelStats {
-  return { channel, state: 'ready', source: undefined, blocked: 0 };
-}
+const fresh = (channel?: string): KickChannelStats => ({
+  channel,
+  state: 'ready',
+  source: undefined,
+  blocked: 0,
+});
 
 let stats: KickChannelStats = fresh(kickChannelFromUrl(location.href));
-let settings: Settings | undefined;
-let idleTimer: number | undefined;
 const channelProfiles = new Map<string, KickChannelProfile>();
 const profileRequests = new Map<string, Promise<KickChannelProfile | undefined>>();
 
-function cacheProfile(channel: string, profile: KickChannelProfile): void {
-  channelProfiles.set(channel, profile);
-  if (channelProfiles.size > 64) {
-    const oldest = channelProfiles.keys().next().value;
-    if (oldest !== undefined) channelProfiles.delete(oldest);
+const reportBadge = (delta = 0) =>
+  reportTabBadge({ blocked: stats.blocked, delta, state: stats.state });
+
+const idle = createIdleTimer(6_000, () => {
+  if (stats.state !== 'ready') {
+    stats.state = 'ready';
+    stats.source = undefined;
+    reportBadge(0);
   }
-}
+});
 
 function fetchProfile(channel: string): Promise<KickChannelProfile | undefined> {
   const cached = channelProfiles.get(channel);
@@ -49,7 +59,7 @@ function fetchProfile(channel: string): Promise<KickChannelProfile | undefined> 
         ...(rawAvatar && isTrustedKickAvatarUrl(rawAvatar) ? { avatar: rawAvatar } : {}),
         ...(rawName && rawName.length <= 100 ? { displayName: rawName } : {}),
       };
-      cacheProfile(channel, profile);
+      setBounded(channelProfiles, channel, profile, 64, stats.channel);
       return profile;
     })
     .catch(() => undefined)
@@ -61,28 +71,12 @@ function fetchProfile(channel: string): Promise<KickChannelProfile | undefined> 
   return request;
 }
 
-function reportBadge(delta = 0): void {
-  try {
-    void api.runtime
-      .sendMessage({
-        type: 'badge',
-        blocked: stats.blocked,
-        delta,
-        state: stats.state,
-      })
-      .catch(() => {});
-  } catch {
-    // Ignore when extension context reloads.
-  }
-}
-
 reportBadge(0);
 
 function syncChannel(): string | undefined {
   const channel = kickChannelFromUrl(location.href);
   if (stats.channel !== channel) {
-    window.clearTimeout(idleTimer);
-    idleTimer = undefined;
+    idle.cancel();
     stats = fresh(channel);
     reportBadge(0);
   }
@@ -92,8 +86,8 @@ function syncChannel(): string | undefined {
   return channel;
 }
 
-function pushSettings(): void {
-  if (!settings) return;
+const settingsWatcher = createSettingsWatcher((settings) => {
+  syncChannel();
   const active = settings.platforms.kick;
   window.postMessage(
     {
@@ -108,40 +102,15 @@ function pushSettings(): void {
     },
     location.origin,
   );
-}
-
-async function refresh(): Promise<void> {
-  settings = await readSettings();
-  syncChannel();
-  pushSettings();
-}
-
-void refresh();
-api.storage.onChanged.addListener((_, area) => {
-  if (area === 'local') void refresh();
 });
-window.addEventListener('pageshow', syncChannel);
-window.addEventListener('popstate', syncChannel);
-window.navigation?.addEventListener('currententrychange', syncChannel);
 
-function scheduleIdle(): void {
-  window.clearTimeout(idleTimer);
-  idleTimer = window.setTimeout(() => {
-    idleTimer = undefined;
-    if (stats.state !== 'ready') {
-      stats.state = 'ready';
-      stats.source = undefined;
-      reportBadge(0);
-    }
-  }, 6_000);
-}
+watchNavigation(syncChannel);
 
 window.addEventListener('message', (event) => {
   if (event.source !== window || event.origin !== location.origin || !event.data) return;
 
   if (event.data.kickAdblockerGetSettings === true) {
-    if (settings) pushSettings();
-    else void refresh();
+    settingsWatcher.pushCached();
     return;
   }
 
@@ -163,10 +132,9 @@ window.addEventListener('message', (event) => {
     stats.state = 'blocking';
     stats.source = activity.source;
     reportBadge(1);
-    scheduleIdle();
+    idle.arm();
   } else {
-    window.clearTimeout(idleTimer);
-    idleTimer = undefined;
+    idle.cancel();
     const changed = stats.state !== 'ready';
     stats.state = 'ready';
     stats.source = undefined;

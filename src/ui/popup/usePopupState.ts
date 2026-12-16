@@ -75,7 +75,9 @@ function useActiveTab(settings?: Settings) {
       if (closed) return;
       setTab(current);
       setTotals(nextTotals);
-      timer = window.setTimeout(refresh, 2000);
+      if (current) {
+        timer = window.setTimeout(refresh, 2000);
+      }
     }
 
     void refresh();

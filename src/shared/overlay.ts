@@ -88,6 +88,8 @@ interface AdShieldOptions {
   readCssEnabled?: boolean;
 }
 
+const OVERLAY_TICK_MS = 1_000;
+
 export function createAdShield({
   currentId,
   fallbackId,
@@ -159,7 +161,7 @@ export function createAdShield({
       if (!value) {
         hideOverlay();
       } else if (activity) {
-        if (timer === undefined) timer = window.setInterval(sync, 250);
+        if (timer === undefined) timer = window.setInterval(sync, OVERLAY_TICK_MS);
         sync();
       }
     },
@@ -176,7 +178,7 @@ export function createAdShield({
         expires: now + ttlMs,
       };
       if (isEnabled()) {
-        if (timer === undefined) timer = window.setInterval(sync, 250);
+        if (timer === undefined) timer = window.setInterval(sync, OVERLAY_TICK_MS);
         sync();
       }
     },

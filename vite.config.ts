@@ -90,7 +90,7 @@ async function bundleIife(
       lib: {
         entry: resolve(rootDir, entry),
         formats: ['iife'],
-        name: 'TwitchAdblocker',
+        name: 'StreamAdblocker',
         fileName: () => fileName,
       },
       rollupOptions: {
@@ -115,7 +115,7 @@ async function bundleIife(
 
 function extensionBuildPlugin(): Plugin {
   return {
-    name: 'twitch-adblocker-extension',
+    name: 'stream-adblocker-extension',
     async closeBundle() {
       const overlayHtml = renderToStaticMarkup(
         createElement('div', { className: 'ta-ui' }, createElement(BlockingBadge)),
