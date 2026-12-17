@@ -195,6 +195,9 @@ export function archiveWindow(
     output.splice(Math.min(1, output.length), 0, `#EXT-X-MEDIA-SEQUENCE:${numbering + first}`);
   }
 
+  // Start near the tip of the newest 10s DVR chunk instead of 20s back at the start of the window.
+  output.push('#EXT-X-START:TIME-OFFSET=-4.0,PRECISE=NO');
+
   let writtenMap: string | undefined;
   for (const seg of segments.slice(first)) {
     if (seg.map && seg.map !== writtenMap) {

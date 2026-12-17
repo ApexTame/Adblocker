@@ -4,6 +4,9 @@ const MOVED_S = 0.05;
 const MIN_GAP_S = 0.05;
 const MAX_GAP_S = 30;
 const NUDGE_S = 0.05;
+const MAX_LIVE_DRIFT_S = 8;
+const TARGET_LIVE_BUFFER_S = 2;
+const CATCHUP_COOLDOWN_MS = 4000;
 
 export function findGapTarget(buffered: TimeRanges, currentTime: number): number | undefined {
   for (let i = 0; i < buffered.length; i++) {
@@ -20,11 +23,33 @@ export function findGapTarget(buffered: TimeRanges, currentTime: number): number
   return undefined;
 }
 
-// Nudges a playing <video> past a tiny MSE buffer hole when switching between
-// native, backup, and archive playlists so playback never stalls silently.
-export function startGapJumper() {
+// Jumps a drifted live video back near its buffered live edge after an ad-break transition
+// or stall, keeping a small playback buffer so it does not immediately rebuffer.
+export function findLiveCatchUpTarget(
+  buffered: TimeRanges,
+  currentTime: number,
+): number | undefined {
+  if (!buffered.length) return undefined;
+  const lastIndex = buffered.length - 1;
+  const start = buffered.start(lastIndex);
+  const end = buffered.end(lastIndex);
+  if (end - currentTime <= MAX_LIVE_DRIFT_S) return undefined;
+  const target = Math.max(start + NUDGE_S, end - TARGET_LIVE_BUFFER_S);
+  return target > currentTime + MOVED_S && target < end ? target : undefined;
+}
+
+export interface ContinuityOptions {
+  shouldCatchUp?: () => boolean;
+}
+
+// Nudges a playing <video> past tiny MSE buffer holes and catches up drifted live buffers
+// during/after ad-break switches so playback stays continuous and near the live edge.
+export function startGapJumper(options: ContinuityOptions = {}) {
   const seen = new WeakMap<HTMLVideoElement, { time: number; ticks: number }>();
+  const lastCatchUp = new WeakMap<HTMLVideoElement, number>();
   const timer = window.setInterval(() => {
+    const allowCatchUp = options.shouldCatchUp?.() ?? false;
+    const now = Date.now();
     for (const video of document.querySelectorAll('video')) {
       try {
         if (video.paused || video.seeking || video.ended || video.readyState < 2) {
@@ -32,6 +57,20 @@ export function startGapJumper() {
           continue;
         }
         const time = video.currentTime;
+        const isLiveStream = !Number.isFinite(video.duration);
+        if (
+          allowCatchUp &&
+          isLiveStream &&
+          now - (lastCatchUp.get(video) ?? 0) >= CATCHUP_COOLDOWN_MS
+        ) {
+          const liveTarget = findLiveCatchUpTarget(video.buffered, time);
+          if (liveTarget !== undefined) {
+            lastCatchUp.set(video, now);
+            seen.set(video, { time: liveTarget, ticks: 0 });
+            video.currentTime = liveTarget;
+            continue;
+          }
+        }
         const prev = seen.get(video);
         if (!prev || Math.abs(time - prev.time) > MOVED_S) {
           seen.set(video, { time, ticks: 0 });

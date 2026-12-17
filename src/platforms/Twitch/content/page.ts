@@ -49,6 +49,9 @@ function installTwitchPage(): void {
   });
 
   let whitelist = new Set<string>();
+  let recoveryChannel: string | undefined;
+  let recoveryBlocking = false;
+  let recoveryTouchedAt = 0;
 
   const isBypassed = (channel: string) => whitelist.has(channel) || subscribedChannels.has(channel);
   const currentChannelBypassed = () => {
@@ -73,6 +76,14 @@ function installTwitchPage(): void {
 
   function reportActivity(activity: Activity): void {
     if (activity.source && activity.source !== 'embed') hermes.clear(false);
+    if (activity.state === 'blocking' && activity.source !== 'embed') {
+      recoveryChannel = activity.id;
+      recoveryBlocking = true;
+      recoveryTouchedAt = Date.now();
+    } else if (activity.state === 'idle' && activity.id === recoveryChannel) {
+      recoveryBlocking = false;
+      recoveryTouchedAt = Date.now();
+    }
     shield.report(activity);
     window.postMessage({ twitchAdblockerActivity: activity }, location.origin);
   }
@@ -260,10 +271,17 @@ function installTwitchPage(): void {
     }
   });
 
-  startGapJumper();
+  const stopGapJumper = startGapJumper({
+    shouldCatchUp: () => {
+      const channel = channelFromUrl(location.href);
+      if (!channel || channel !== recoveryChannel || isBypassed(channel)) return false;
+      return recoveryBlocking || Date.now() - recoveryTouchedAt < 15_000;
+    },
+  });
   window.addEventListener('popstate', hermes.syncRoute);
   window.navigation?.addEventListener('currententrychange', hermes.syncRoute);
   window.addEventListener('pagehide', () => {
+    stopGapJumper();
     hermes.clear(false);
     workerHook.dispose();
   });

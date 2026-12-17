@@ -4,7 +4,7 @@ Twitch Adblocker blocks Twitch pre-rolls, mid-rolls, VOD ads, banners, and overl
 
 ## Product priorities
 
-- **Keep viewing unobstructed and HD.** Never cover the video or alter viewer mute/volume state during ad breaks. Always prioritize HD backup streams and HD live archives before stepping down to low-resolution fallbacks, and automatically upgrade back to HD once clean.
+- **Keep viewing unobstructed, HD, and low-latency.** Never cover the video or alter viewer mute/volume state during ad breaks. Always prioritize real-time HD live backup streams first, step down to real-time low-latency (`fast_bread=true`) live fallbacks while automatically upgrading back to HD live backups once clean, and reserve delayed HD live archives (`index-dvr.m3u8`) as a last-resort fallback before blank segments so latency stays in sync with chat.
 - **Stay zero-proxy and lightweight.** Keep all requests directly between the browser and Twitch. Avoid repeated DOM scans, background polling leaks, and heavy runtime bundles in page/worker hooks.
 - **Support both browsers.** Account for Chromium and Firefox differences in MV3 background runtimes (`service_worker` vs. `scripts`), `scripting`, `declarativeNetRequest`, and `action` badge APIs.
 - **Respect saved state and privacy.** Persist only user preferences and local blocked counts in `chrome.storage.local`. Never log or copy channel names, whitelists, tokens, or auth headers into debug info or commits.

@@ -195,6 +195,8 @@ export function createBackupPool({
     signal?: AbortSignal | null,
     options: BackupFetchOptions = {},
   ): Promise<BackupResult | undefined> {
+    const hadCached =
+      !options.forceFresh && (masters.has(candidate.id) || inflightMasters.has(candidate.id));
     const list = await loadMaster(candidate, signal, options.forceFresh);
     if (!list || signal?.aborted) return;
 
@@ -205,12 +207,20 @@ export function createBackupPool({
     const body = await fetchText(match.url, signal);
     if (!body?.startsWith('#EXTM3U') || body.includes('#EXT-X-ENDLIST')) {
       masters.delete(candidate.id);
+      if (hadCached && !signal?.aborted) {
+        return tryCandidate(candidate, target, signal, { ...options, forceFresh: true });
+      }
       return;
     }
 
     if (!isCleanBackup(body)) {
-      cooldowns.set(candidate.id, Date.now() + COOLDOWN_MS);
       masters.delete(candidate.id);
+      // Twitch ties mid-roll ad state to the cached Usher play_session_id; retry once with
+      // a fresh anonymous/backup session before cooling down so HD live stays clean.
+      if (hadCached && candidate.hd && !signal?.aborted) {
+        return tryCandidate(candidate, target, signal, { ...options, forceFresh: true });
+      }
+      cooldowns.set(candidate.id, Date.now() + COOLDOWN_MS);
       return;
     }
 
@@ -309,22 +319,34 @@ export function createBackupPool({
       (candidate) => candidate.hd && (!candidate.anonymous || hasSession),
     );
 
-    const primary = hdCandidates[0];
-    if (primary && !masters.has(primary.id)) {
-      void loadMaster(primary).catch(() => {});
+    const warmList: BackupCandidate[] = [];
+    for (const candidate of hdCandidates) {
+      if (warmList.length >= 3) break;
+      warmList.push(candidate);
     }
 
-    // Also prewarm a second independent HD session so an ad on the primary session recovers immediately in HD.
-    const secondary =
-      hdCandidates.find(
-        (candidate) => candidate.id !== primary?.id && candidate.anonymous !== primary?.anonymous,
-      ) ?? hdCandidates[1];
-
-    if (secondary && !masters.has(secondary.id)) {
-      void loadMaster(secondary).catch(() => {});
+    // Ensure at least one opposing auth/anon session is warm alongside the primary HD pair.
+    const opposite = hdCandidates.find(
+      (candidate) =>
+        !warmList.includes(candidate) && candidate.anonymous !== warmList[0]?.anonymous,
+    );
+    if (opposite && warmList.length < 3) {
+      warmList.push(opposite);
     }
 
-    void loadArchiveMaster().catch(() => {});
+    for (const candidate of warmList) {
+      if (!masters.has(candidate.id)) {
+        void loadMaster(candidate).catch(() => {});
+      }
+    }
+
+    // Prewarm a low-latency (fast_bread=true) live bridge so failover never stalls if all HD endpoints carry ads.
+    const bridge = candidates.find(
+      (candidate) => !candidate.hd && (!candidate.anonymous || hasSession),
+    );
+    if (bridge && !masters.has(bridge.id)) {
+      void loadMaster(bridge).catch(() => {});
+    }
   }
 
   return {
@@ -335,12 +357,18 @@ export function createBackupPool({
     registerPbpMaster(body: string, url: string) {
       if (!body.startsWith('#EXTM3U')) return;
 
-      const parsed = parseMediaVariants(body, url);
-      if (parsed.length) {
-        masters.set('picture-by-picture@web', { variants: parsed, fetchedAt: Date.now() });
+      // Only adopt Twitch's own PBP master if it uses low-latency fast_bread; otherwise keep our
+      // own fast_bread=true PBP fetch so live failover retains ~3-4s latency and prefetches.
+      const lowLatency =
+        URL.canParse(url) && new URL(url).searchParams.get('fast_bread') === 'true';
+      if (lowLatency) {
+        const parsed = parseMediaVariants(body, url);
+        if (parsed.length) {
+          masters.set('picture-by-picture@web', { variants: parsed, fetchedAt: Date.now() });
+        }
       }
 
-      // Twitch triggers picture-by-picture right before a midroll: prewarm HD backups & archive.
+      // Twitch triggers picture-by-picture right before a midroll: prewarm HD backups & low-latency bridge.
       prewarmHd();
     },
 

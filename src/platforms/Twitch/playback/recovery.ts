@@ -14,7 +14,7 @@ import {
 
 const RECOVERY_DEADLINE_MS = 3800;
 const HD_PROBE_DEADLINE_MS = 1600;
-const HD_UPGRADE_INTERVAL_MS = 8000;
+const HD_UPGRADE_INTERVAL_MS = 6000;
 const HD_UPGRADE_DEADLINE_MS = 1800;
 const HD_UPGRADE_MAX_AGE_MS = 3000;
 const ADVANCE_STALL_MS = 4500;
@@ -30,13 +30,10 @@ function qualityTag(variant?: Variant): string {
   return variant.height >= 720 ? 'HD' : `${variant.height}p`;
 }
 
-type PendingHdUpgrade =
-  | { kind: 'backup'; result: BackupResult; fetchedAt: number }
-  | {
-      kind: 'archive';
-      archive: { url: string; body: string; variant: Variant };
-      fetchedAt: number;
-    };
+interface PendingHdUpgrade {
+  result: BackupResult;
+  fetchedAt: number;
+}
 
 export interface RecoveryOptions {
   request: typeof fetch;
@@ -49,8 +46,9 @@ export interface RecoveryOptions {
 
 // Per-rendition playlist recovery state machine.
 // Preserves continuous sequence numbering across ad breaks, strictly prioritizes
-// HD backups -> HD live archive -> low-res bridge (with non-blocking HD upgrade) ->
-// format-matched blank fallback, and keeps clean gaps between commercials protected.
+// real-time HD live backups -> real-time low-latency live bridge (with non-blocking
+// HD live upgrade) -> emergency HD live archive -> format-matched blank fallback,
+// so live latency stays in sync with chat while recovering HD as soon as clean.
 export function recovery({
   request,
   channel,
@@ -166,14 +164,13 @@ export function recovery({
     return windowed.text;
   }
 
-  function applyPendingUpgrade(native: string, upgrade: PendingHdUpgrade): string | undefined {
+  function applyPendingUpgrade(upgrade: PendingHdUpgrade): string | undefined {
     if (Date.now() - upgrade.fetchedAt > HD_UPGRADE_MAX_AGE_MS) return;
-    if (upgrade.kind === 'backup') return acceptBackup(upgrade.result);
-    return acceptArchive(native, upgrade.archive);
+    return acceptBackup(upgrade.result);
   }
 
-  // Runs HD upgrade probes concurrently without blocking active low-res bridge polls,
-  // preventing the 1.4s stalls that previously caused working 360p/480p backups to drop.
+  // Runs live HD upgrade probes concurrently without blocking active bridge/archive polls,
+  // and never "upgrades" a real-time live stream into a delayed DVR archive.
   function startHdUpgradeProbe(): Promise<PendingHdUpgrade | undefined> | undefined {
     const now = Date.now();
     if (inflightHdUpgrade || now - lastHdUpgradeAt < HD_UPGRADE_INTERVAL_MS)
@@ -183,20 +180,15 @@ export function recovery({
     const epoch = breakEpoch;
     const budget = AbortSignal.timeout(HD_UPGRADE_DEADLINE_MS);
     const task = (async (): Promise<PendingHdUpgrade | undefined> => {
-      const [hdFound, archive] = await Promise.all([
-        pool
-          .fetchCleanBackup(target, budget, { tier: 'hd', forceFresh: true })
-          .catch(() => undefined),
-        pool.fetchArchivePlaylist(target, budget).catch(() => undefined),
-      ]);
+      const hdFound = await pool
+        .fetchCleanBackup(target, budget, { tier: 'hd', forceFresh: true })
+        .catch(() => undefined);
 
       if (!active || epoch !== breakEpoch) return undefined;
 
       const resolved: PendingHdUpgrade | undefined = hdFound
-        ? { kind: 'backup', result: hdFound, fetchedAt: Date.now() }
-        : archive
-          ? { kind: 'archive', archive, fetchedAt: Date.now() }
-          : undefined;
+        ? { result: hdFound, fetchedAt: Date.now() }
+        : undefined;
 
       if (resolved) pendingHdUpgrade = resolved;
       return resolved;
@@ -276,14 +268,14 @@ export function recovery({
     const limited = signal ? AbortSignal.any([signal, deadline]) : deadline;
 
     // 1. Fast path: reuse a working backup rendition; if it is a low-res bridge,
-    // promote any ready HD upgrade immediately and probe for HD in the background
-    // without stalling the active bridge poll.
+    // promote any ready HD live upgrade immediately and probe for HD live in the
+    // background without stalling the active bridge poll.
     if (activeBackup) {
       if (!isHdQuality(activeBackup, target)) {
         if (pendingHdUpgrade) {
           const ready = pendingHdUpgrade;
           pendingHdUpgrade = undefined;
-          const upgraded = applyPendingUpgrade(native, ready);
+          const upgraded = applyPendingUpgrade(ready);
           if (upgraded) return upgraded;
         }
 
@@ -296,7 +288,7 @@ export function recovery({
         if (upgradeTask && pendingHdUpgrade && current === generation) {
           const ready = pendingHdUpgrade;
           pendingHdUpgrade = undefined;
-          const upgraded = applyPendingUpgrade(native, ready);
+          const upgraded = applyPendingUpgrade(ready);
           if (upgraded) return upgraded;
         }
 
@@ -321,24 +313,48 @@ export function recovery({
       }
     }
 
-    // 2. Cold start / failover: probe HD live backups and HD live archive concurrently
-    // within a bounded budget so forced-preroll channels always leave a full 2.2s window
-    // for the low-res emergency bridge without wasting bridge calls when HD succeeds.
-    if (!limited.aborted && current === generation) {
-      const hdBudget = AbortSignal.any([limited, AbortSignal.timeout(HD_PROBE_DEADLINE_MS)]);
-      const [hdFound, archive] = await Promise.all([
-        pool.fetchCleanBackup(target, hdBudget, { tier: 'hd' }).catch(() => undefined),
-        pool.fetchArchivePlaylist(target, hdBudget).catch(() => undefined),
-      ]);
+    // 1b. Active emergency archive fast path: keep polling archive without blocking
+    // every poll on synchronous HD probes, and snap back to real-time HD live as soon
+    // as a background HD probe succeeds.
+    if (archiveState && !limited.aborted && current === generation) {
+      if (pendingHdUpgrade) {
+        const ready = pendingHdUpgrade;
+        pendingHdUpgrade = undefined;
+        const upgraded = applyPendingUpgrade(ready);
+        if (upgraded) return upgraded;
+      }
+
+      const upgradeTask = startHdUpgradeProbe();
+      const archive = await pool.fetchArchivePlaylist(target, limited).catch(() => undefined);
       signal?.throwIfAborted();
 
-      if (hdFound && current === generation) {
-        const accepted = acceptBackup(hdFound);
-        if (accepted) return accepted;
+      if (upgradeTask && pendingHdUpgrade && current === generation) {
+        const ready = pendingHdUpgrade;
+        pendingHdUpgrade = undefined;
+        const upgraded = applyPendingUpgrade(ready);
+        if (upgraded) return upgraded;
       }
 
       if (archive && current === generation) {
         const accepted = acceptArchive(native, archive);
+        if (accepted) return accepted;
+      }
+
+      if (current === generation) archiveState = undefined;
+    }
+
+    // 2. Cold start / failover: strictly prioritize real-time HD live backups first,
+    // then real-time low-latency live bridge (keeping ~3-4s latency in sync with chat),
+    // and reserve delayed HD live archive (10s DVR chunks) as an emergency net before blank.
+    if (!limited.aborted && current === generation) {
+      const hdBudget = AbortSignal.any([limited, AbortSignal.timeout(HD_PROBE_DEADLINE_MS)]);
+      const hdFound = await pool
+        .fetchCleanBackup(target, hdBudget, { tier: 'hd' })
+        .catch(() => undefined);
+      signal?.throwIfAborted();
+
+      if (hdFound && current === generation) {
+        const accepted = acceptBackup(hdFound);
         if (accepted) return accepted;
       }
 
@@ -351,6 +367,17 @@ export function recovery({
         if (fallbackFound && current === generation) {
           lastHdUpgradeAt = Date.now();
           const accepted = acceptBackup(fallbackFound);
+          if (accepted) return accepted;
+        }
+      }
+
+      if (!limited.aborted && current === generation) {
+        const archive = await pool.fetchArchivePlaylist(target, limited).catch(() => undefined);
+        signal?.throwIfAborted();
+
+        if (archive && current === generation) {
+          lastHdUpgradeAt = Date.now();
+          const accepted = acceptArchive(native, archive);
           if (accepted) return accepted;
         }
       }

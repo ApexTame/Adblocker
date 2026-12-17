@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { findGapTarget } from '../src/platforms/Twitch/player/continuity.ts';
+import { findGapTarget, findLiveCatchUpTarget } from '../src/platforms/Twitch/player/continuity.ts';
 import type { BackupPool } from '../src/platforms/Twitch/playback/backups.ts';
 import { recovery } from '../src/platforms/Twitch/playback/recovery.ts';
 import type { Activity } from '../src/shared/types.ts';
@@ -131,4 +131,34 @@ test('findGapTarget jumps over small buffer holes and leaves normal playback alo
     ),
     undefined,
   );
+});
+
+test('findLiveCatchUpTarget snaps drifted live playback near the live edge without disturbing normal buffers', () => {
+  const ranges = (pairs: [number, number][]): TimeRanges => ({
+    length: pairs.length,
+    start: (i) => pairs[i]![0],
+    end: (i) => pairs[i]![1],
+  });
+
+  // Normal ~4s buffer behind live edge stays untouched.
+  assert.equal(findLiveCatchUpTarget(ranges([[0, 20]]), 16), undefined);
+  assert.equal(findLiveCatchUpTarget(ranges([[0, 20]]), 12), undefined);
+
+  // Drifted >8s behind live edge snaps to end - 2s.
+  assert.equal(findLiveCatchUpTarget(ranges([[0, 30]]), 7.14), 28);
+
+  // Multi-range buffer jumps to the latest range while staying inside its start bound.
+  assert.equal(
+    findLiveCatchUpTarget(
+      ranges([
+        [0, 10],
+        [29, 30],
+      ]),
+      7,
+    ),
+    29.05,
+  );
+
+  // Empty buffer returns undefined.
+  assert.equal(findLiveCatchUpTarget(ranges([]), 5), undefined);
 });
