@@ -1,6 +1,6 @@
 ---
 name: commit
-description: Draft Twitch Adblocker commit messages that explain the change and its benefit. Document bug reproduction and the fix, and create commits when requested.
+description: Draft Stream Adblocker commit messages that explain the change and its benefit. Document bug reproduction and the fix, and create commits when requested.
 ---
 
 # Commit
@@ -11,7 +11,7 @@ Follow the user's requested wording, format, and level of detail. Use the guidan
 
 ## Subject
 
-Use `<type>(<scope>): <change>` or `<type>: <change>`. Choose the type that describes the main purpose (`feat`, `fix`, `ref`, `docs`, `chore`, `perf`, `style`, `test`, `build`, or `ci`). Add a scope when it helps identify the affected part of the extension (for example `playback`, `gql`, `hls`, `badge`, `popup`, `overlay`, `build`). Keep the subject brief and name the outcome.
+Use `<type>(<scope>): <change>` or `<type>: <change>`. Choose the type that describes the main purpose (`feat`, `fix`, `ref`, `docs`, `chore`, `perf`, `style`, `test`, `build`, or `ci`). When a change targets a specific streaming platform, use the platform name as the scope (`Twitch`, `Kick`, `Peacock` — e.g. `fix(Twitch): ...`, `feat(Kick): ...`, `fix(Peacock): ...`) instead of generic subsystem scopes like `playback`, `gql`, or `hls`. For shared or non-platform changes, use a short area scope (`popup`, `badge`, `overlay`, `background`, `build`, `release`, `docs`) or omit the scope when cross-cutting. Keep the subject brief and name the outcome.
 
 ## Body
 
@@ -33,7 +33,7 @@ For a bug fix, this detail can carry the motivation, implementation, and benefit
 ### Example with a mid-roll quality regression
 
 ```text
-fix(playback): Upgrade temporary 480p ad fallbacks back to HD
+fix(Twitch): Upgrade temporary 480p ad fallbacks back to HD
 
 Observed on live Twitch channels during multi-ad breaks and verified with a
 controlled playlist fixture.
