@@ -1,3 +1,4 @@
+import { extractKickChannelProfile, type KickChannelProfile } from '../../../api/Kick/channel.ts';
 import { createLiveAdSource } from '../../../api/Kick/liveSource.ts';
 import { createVodAdSource, inspectVodAdSegments } from '../../../api/Kick/vodSource.ts';
 import { getKickRoute, normalizeKickChannelSlug } from '../channel.ts';
@@ -7,6 +8,7 @@ export interface PlaybackInterceptorOptions {
   policy: (channel: string) => KickPolicy;
   signal: () => AbortSignal;
   onSegments: (kind: 'live' | 'vod', channel: string, segments: BlockedAdSegment[]) => void;
+  onProfile?: (profile: KickChannelProfile) => void;
 }
 
 const AD_SDK_KEYS = ['ima_sdk', 'google_ads_sdk', 'pal_sdk'] as const;
@@ -55,6 +57,12 @@ function raceWithAbort(
   });
 }
 
+function kickChannelEndpointSlug(url: URL): string | undefined {
+  if (!/^(?:www\.)?kick\.com$/u.test(url.hostname)) return undefined;
+  const match = /^\/api\/v[12]\/channels\/([^/]+)\/?$/u.exec(url.pathname);
+  return match?.[1] ? normalizeKickChannelSlug(decodeURIComponent(match[1])) : undefined;
+}
+
 export function installKickPlaybackInterceptor(
   page: Window,
   options: PlaybackInterceptorOptions,
@@ -65,6 +73,22 @@ export function installKickPlaybackInterceptor(
 
   page.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const url = new URL(input instanceof Request ? input.url : String(input), page.location.href);
+    const channelApiSlug = options.onProfile ? kickChannelEndpointSlug(url) : undefined;
+    if (channelApiSlug) {
+      const response = await nativeFetch(input, init);
+      if (response.ok) {
+        void response
+          .clone()
+          .json()
+          .then((payload) => {
+            const profile = extractKickChannelProfile(payload, channelApiSlug);
+            if (profile) options.onProfile?.(profile);
+          })
+          .catch(() => undefined);
+      }
+      return response;
+    }
+
     const route = getKickRoute(
       page.location.pathname,
       page.location.search,

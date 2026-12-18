@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { extractKickChannelProfile } from '../src/api/Kick/channel.ts';
 import { createLiveAdSource } from '../src/api/Kick/liveSource.ts';
 import { createVodAdSource } from '../src/api/Kick/vodSource.ts';
 import {
@@ -8,6 +9,7 @@ import {
   isTrustedKickAvatarUrl,
   kickChannelFromUrl,
   normalizeKickChannelSlug,
+  resolveKickAvatarUrl,
 } from '../src/platforms/Kick/channel.ts';
 import { isKickPlaybackEndpoint } from '../src/platforms/Kick/playback/playbackInterceptor.ts';
 import { rewriteKickAds } from '../src/platforms/Kick/playback/playlist.ts';
@@ -30,6 +32,39 @@ test('Kick route, URL, and avatar validation match live channels, VODs, and trus
     true,
   );
   assert.equal(isTrustedKickAvatarUrl('https://evil.example/avatar.png'), false);
+  assert.equal(
+    resolveKickAvatarUrl('/img/default-profile-pictures/default-avatar-2.webp'),
+    'https://kick.com/img/default-profile-pictures/default-avatar-2.webp',
+  );
+  assert.equal(
+    resolveKickAvatarUrl('//files.kick.com/images/user/1/profile_image.webp'),
+    'https://files.kick.com/images/user/1/profile_image.webp',
+  );
+  assert.equal(resolveKickAvatarUrl('https://evil.example/avatar.png'), undefined);
+  assert.deepEqual(
+    extractKickChannelProfile({
+      slug: 'demo_one',
+      user: {
+        username: 'DemoOne',
+        profile_pic: 'https://files.kick.com/images/user/1/profile_image/a.webp',
+      },
+    }),
+    {
+      channel: 'demo_one',
+      displayName: 'DemoOne',
+      avatar: 'https://files.kick.com/images/user/1/profile_image/a.webp',
+    },
+  );
+  assert.deepEqual(
+    extractKickChannelProfile(
+      { data: { profile_picture: '/img/default-profile-pictures/default-avatar-1.webp' } },
+      'demo_two',
+    ),
+    {
+      channel: 'demo_two',
+      avatar: 'https://kick.com/img/default-profile-pictures/default-avatar-1.webp',
+    },
+  );
   assert.equal(
     isKickPlaybackEndpoint(new URL('https://web.kick.com/api/v1/stream/42/playback')),
     true,

@@ -242,6 +242,9 @@ installKickPlaybackInterceptor(window, {
   onSegments: (kind, channel, segments) => {
     if (segments.length > 0) reportBlocked(kind, channel);
   },
+  onProfile: (profile) => {
+    window.postMessage({ kickAdblockerProfile: profile }, location.origin);
+  },
 });
 
 syncNativeBlocker();

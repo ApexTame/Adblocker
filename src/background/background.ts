@@ -1,4 +1,6 @@
+import { extractKickChannelProfile, fetchKickChannel } from '../api/Kick/channel.ts';
 import { api } from '../shared/api.ts';
+import { setBounded } from '../shared/bounded.ts';
 import type { PlatformId } from '../shared/platforms.ts';
 import {
   parseSettings,
@@ -115,6 +117,45 @@ async function syncBadgesForSettings(settings: Settings) {
 
 const tabRouteKeys = new Map<number, string>();
 const tabBadgeGen = new Map<number, number>();
+const KICK_PROFILE_TTL_MS = 10 * 60_000;
+const kickProfileCache = new Map<
+  string,
+  { avatar?: string; displayName?: string; fetchedAt: number }
+>();
+const kickProfilePending = new Map<
+  string,
+  Promise<{ avatar?: string; displayName?: string } | undefined>
+>();
+
+async function fetchKickFallbackProfile(
+  channel: string,
+): Promise<{ avatar?: string; displayName?: string } | undefined> {
+  const cached = kickProfileCache.get(channel);
+  if (cached && Date.now() - cached.fetchedAt < KICK_PROFILE_TTL_MS) return cached;
+
+  const inflight = kickProfilePending.get(channel);
+  if (inflight) return inflight;
+
+  const task = fetchKickChannel(channel, AbortSignal.timeout(2_500))
+    .then((data) => {
+      const extracted = extractKickChannelProfile(data, channel);
+      if (!extracted) return undefined;
+      const entry = {
+        ...(extracted.avatar ? { avatar: extracted.avatar } : {}),
+        ...(extracted.displayName ? { displayName: extracted.displayName } : {}),
+        fetchedAt: Date.now(),
+      };
+      setBounded(kickProfileCache, channel, entry, 64, channel);
+      return entry;
+    })
+    .catch(() => undefined)
+    .finally(() => {
+      kickProfilePending.delete(channel);
+    });
+
+  kickProfilePending.set(channel, task);
+  return task;
+}
 
 function bumpBadgeGen(tabId: number): number {
   const next = (tabBadgeGen.get(tabId) ?? 0) + 1;
@@ -148,14 +189,29 @@ async function tabStatus(tabId: number): Promise<TabStatus> {
     current?.subscribed === true,
   );
   const blocked = typeof current?.blocked === 'number' ? current.blocked : 0;
-  const avatar =
+  let avatar =
     typeof current?.avatar === 'string' && handler.isTrustedAvatar(current.avatar)
       ? current.avatar
       : undefined;
-  const displayName =
+  let displayName =
     typeof current?.displayName === 'string' && current.displayName.length <= handler.maxNameLength
       ? current.displayName
       : undefined;
+
+  // Fallback for Kick tabs opened before extension reload, player embeds, or when DOM/bridge missed.
+  if (platform === 'kick' && channel && !avatar) {
+    const fallback = await fetchKickFallbackProfile(channel);
+    if (fallback?.avatar && handler.isTrustedAvatar(fallback.avatar)) {
+      avatar = fallback.avatar;
+    }
+    if (
+      !displayName &&
+      fallback?.displayName &&
+      fallback.displayName.length <= handler.maxNameLength
+    ) {
+      displayName = fallback.displayName;
+    }
+  }
 
   if (tabBadgeGen.get(tabId) === gen) {
     await updateTabBadge(tabId, blocked, state);

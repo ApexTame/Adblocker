@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { chromium } from 'playwright-core';
+
+const { version } = JSON.parse(readFileSync(resolve('package.json'), 'utf8'));
 
 const directory = resolve('dist/chromium');
 const context = await chromium.launchPersistentContext('', {
@@ -411,7 +414,7 @@ try {
   await popup.getByRole('button', { name: 'Open changelog' }).click();
   await popup.getByRole('heading', { name: 'Changelog', level: 1 }).waitFor();
   await popup.getByText('December 16, 2026').waitFor();
-  await popup.getByText('Stream Adblocker · v0.1.1').waitFor();
+  await popup.getByText(`Stream Adblocker · v${version}`).waitFor();
   await popup.getByRole('link', { name: 'Have Feedback? Report it.' }).waitFor();
   await popup.getByRole('button', { name: 'Back to platforms' }).click();
   await popup.getByText('Platforms').waitFor();

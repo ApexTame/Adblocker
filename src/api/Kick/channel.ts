@@ -1,3 +1,5 @@
+import { normalizeKickChannelSlug, resolveKickAvatarUrl } from '../../platforms/Kick/channel.ts';
+
 export interface KickChannelResponse {
   id: number;
   user_id: number;
@@ -12,20 +14,63 @@ export interface KickChannelResponse {
   } | null;
 }
 
+export interface KickChannelProfile {
+  channel: string;
+  avatar?: string;
+  displayName?: string;
+}
+
+function asObj(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === 'object' ? (value as Record<string, unknown>) : undefined;
+}
+
+export function extractKickChannelProfile(
+  payload: unknown,
+  fallbackSlug?: string,
+): KickChannelProfile | undefined {
+  const root = asObj(payload);
+  if (!root) return undefined;
+  const data = asObj(root.data) ?? root;
+  const rawSlug = typeof data.slug === 'string' ? data.slug : fallbackSlug;
+  const channel = rawSlug ? normalizeKickChannelSlug(rawSlug) : undefined;
+  if (!channel) return undefined;
+
+  const user = asObj(data.user);
+  const avatar =
+    resolveKickAvatarUrl(user?.profile_pic) ??
+    resolveKickAvatarUrl(user?.profile_picture) ??
+    resolveKickAvatarUrl(data.profile_pic) ??
+    resolveKickAvatarUrl(data.profile_picture);
+
+  const rawName =
+    typeof user?.username === 'string'
+      ? user.username.trim()
+      : typeof data.username === 'string'
+        ? data.username.trim()
+        : '';
+  const displayName = rawName.length > 0 && rawName.length <= 100 ? rawName : undefined;
+
+  if (!avatar && !displayName) return undefined;
+  return {
+    channel,
+    ...(avatar ? { avatar } : {}),
+    ...(displayName ? { displayName } : {}),
+  };
+}
+
 export async function fetchKickChannel(
   slug: string,
   signal?: AbortSignal,
   cache?: RequestCache,
   request: typeof fetch = fetch,
+  origin = 'https://kick.com',
 ): Promise<KickChannelResponse> {
   const init: RequestInit = { credentials: 'include' };
   if (signal !== undefined) init.signal = signal;
   if (cache !== undefined) init.cache = cache;
 
-  const response = await request(
-    `https://kick.com/api/v2/channels/${encodeURIComponent(slug)}`,
-    init,
-  );
+  const baseOrigin = /^https:\/\/(?:www\.)?kick\.com$/u.test(origin) ? origin : 'https://kick.com';
+  const response = await request(`${baseOrigin}/api/v2/channels/${encodeURIComponent(slug)}`, init);
   if (!response.ok) {
     throw new Error(`Could not load the Kick channel (${response.status}).`);
   }

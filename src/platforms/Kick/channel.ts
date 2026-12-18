@@ -103,3 +103,15 @@ export function isTrustedKickAvatarUrl(value: string): boolean {
       url.hostname.endsWith('.kick.com'))
   );
 }
+
+export function resolveKickAvatarUrl(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  if (!trimmed) return undefined;
+  const normalized = trimmed.startsWith('//')
+    ? `https:${trimmed}`
+    : trimmed.startsWith('/')
+      ? `https://kick.com${trimmed}`
+      : trimmed;
+  return isTrustedKickAvatarUrl(normalized) ? normalized : undefined;
+}
