@@ -409,11 +409,12 @@ try {
   assert.equal(await popup.locator('#platform-twitch').isChecked(), true);
   assert.equal(await popup.locator('#platform-kick').isChecked(), true);
   assert.equal(await popup.locator('#platform-peacock').isChecked(), true);
+  assert.equal(await popup.getByText(/^\d+ active$/).count(), 0);
 
   // Clicking the Changelog button opens the in-popup changelog view and returns cleanly.
   await popup.getByRole('button', { name: 'Open changelog' }).click();
   await popup.getByRole('heading', { name: 'Changelog', level: 1 }).waitFor();
-  await popup.getByText('December 16, 2026').waitFor();
+  await popup.getByText('December 19, 2026').waitFor();
   await popup.getByText(`Stream Adblocker · v${version}`).waitFor();
   await popup.getByRole('link', { name: 'Have Feedback? Report it.' }).waitFor();
   await popup.getByRole('button', { name: 'Back to platforms' }).click();

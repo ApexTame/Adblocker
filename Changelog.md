@@ -1,3 +1,8 @@
+# December 19, 2026
+
+- Removed: The active platform count from the Platforms header.
+- Fixed: The popup now shows Kick channel profile pictures more reliably, including on tabs opened before the extension was installed or reloaded.
+
 # December 16, 2026
 
 - Added: Changelog page accessible from the Platforms screen.

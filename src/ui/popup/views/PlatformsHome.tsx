@@ -31,8 +31,6 @@ export function PlatformsHome({
   onOpenChangelog,
   onReload,
 }: PlatformsHomeProps) {
-  const activeCount = PLATFORMS.filter((platform) => settings.platforms[platform.id]).length;
-
   return (
     <main className="ta-popup ta-home">
       <header className="ta-header">
@@ -41,9 +39,6 @@ export function PlatformsHome({
           <h1>Platforms</h1>
         </div>
         <div className="ta-home-actions">
-          <span className="ta-home-count">
-            {activeCount === 0 ? 'All off' : `${activeCount} active`}
-          </span>
           <Button
             variant="icon"
             aria-label="Open changelog"
